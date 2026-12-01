@@ -17,6 +17,56 @@ end
 local function Note(text) print("|cffe8c46aStreaming Touch|r : " .. text) end
 ST.DB, ST.Note = DB, Note
 
+-- ===== 3.0 : thème de toute l'interface (menus, boutons, réglages) ========================
+-- « Velours » (par défaut) : bleu nuit profond, bords champagne fins et doux, lumière discrète.
+-- « Classique » : l'or vif et le bleu des versions 2.x. Changer de thème : /stouch, onglet Ambiance.
+ST.THEMES = {
+    velours = {
+        name = "Velours",
+        edge = {.93, .80, .55, .55},        -- bord fin des panneaux et des pilules
+        edgeHot = {1, .9, .66, .95},        -- bord sous le doigt
+        fill = {.075, .08, .125, .94},      -- fond des pilules
+        fillDown = {.17, .18, .27, 1},      -- pilule appuyée
+        on = {.96, .85, .6, 1},             -- pilule choisie (champagne)
+        onEdge = {1, .95, .8, 1},
+        onText = {.12, .09, .05},
+        text = {.92, .93, .98},
+        panelEdge = {.93, .8, .55, .5},
+        panel = {.035, .04, .07, .96},
+        head = {.1, .11, .18, .92},
+        title = {1, .9, .68},
+        sub = {.7, .74, .88},
+        section = {.95, .84, .6},
+        ringEdge = {.93, .8, .55, .55},
+        ringPlate = {.03, .035, .06, .9},
+        ringEdge2 = {1, .9, .7, .18},
+        ringInner = {.07, .075, .12, .94},
+        veil = .45,                         -- voile sombre derrière le menu rond
+        rimSoft = .55,                      -- part de blanc mêlée à la couleur du bord des boutons
+        rimThin = 24,                       -- bord = taille / rimThin
+        shadow = .5,                        -- ombre douce sous les boutons
+        gloss = .14,                        -- reflet en haut de l'icône
+    },
+    classique = {
+        name = "Classique",
+        edge = {.36, .55, .85, .55}, edgeHot = {1, .86, .45, 1}, fill = {.07, .14, .27, .96}, fillDown = {.16, .33, .58, 1},
+        on = {.86, .64, .2, 1}, onEdge = {1, .9, .55, 1}, onText = {.08, .06, .02}, text = {.93, .95, 1},
+        panelEdge = {1, .82, .32, .9}, panel = {.025, .045, .085, .97}, head = {.08, .18, .34, .9},
+        title = {1, .86, .45}, sub = {.72, .8, .92}, section = {1, .82, .32},
+        ringEdge = {1, .82, .32, .95}, ringPlate = {.03, .05, .09, .9}, ringEdge2 = {1, .82, .32, .45}, ringInner = {.06, .09, .15, .95},
+        veil = 0, rimSoft = 0, rimThin = 16, shadow = 0, gloss = 0,
+    },
+}
+function ST.Theme()
+    local db = StreamingTouchDB
+    return ST.THEMES[db and db.theme or "velours"] or ST.THEMES.velours
+end
+-- Couleur d'un réglage du thème : r, g, b, a.
+function ST.TC(key)
+    local c = ST.Theme()[key] or {1, 1, 1, 1}
+    return c[1], c[2], c[3], c[4] or 1
+end
+
 -- ===== Profil du compte : des réglages de base communs à tous tes personnages ==============
 -- StreamingTouchAccount (enregistré pour le compte entier) garde un modèle : tous les réglages généraux,
 -- plus l'arc de sorts de chaque classe enregistrée. Un nouveau personnage le prend à sa première connexion ;

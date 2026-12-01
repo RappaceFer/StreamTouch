@@ -229,13 +229,15 @@ local function Capsule(b, height)
     local radius = math.max(4, math.min(height / 2, 18))
     b.edge = RoundBox(b, "BACKGROUND", 1, radius, 0)
     b.fill = RoundBox(b, "BACKGROUND", 2, math.max(2, radius - 1.5), 1.5)
+    -- 3.0 : couleurs du thème (Velours par défaut).
     function b:Look(on, hot, down)
+        local TC = addon.TC
         if on then
-            self.edge:SetColor(1, .9, .55, 1)
-            self.fill:SetColor(.86, .64, .2, 1)
+            self.edge:SetColor(TC("onEdge"))
+            self.fill:SetColor(TC("on"))
         else
-            if hot then self.edge:SetColor(1, .86, .45, 1) else self.edge:SetColor(.36, .55, .85, .55) end
-            if down then self.fill:SetColor(.16, .33, .58, 1) else self.fill:SetColor(.07, .14, .27, .96) end
+            if hot then self.edge:SetColor(TC("edgeHot")) else self.edge:SetColor(TC("edge")) end
+            if down then self.fill:SetColor(TC("fillDown")) else self.fill:SetColor(TC("fill")) end
         end
     end
     b:SetScript("OnEnable", function(self) self:SetAlpha(1) end)
@@ -937,8 +939,17 @@ function R.Visual(b)
     b.shine:SetVertexColor(1, .9, .5, .25)
     b.shine:SetPoint("CENTER")
     b.shine:Hide()
+    -- 3.0 : ombre douce sous le bouton et reflet de verre en haut de l'icône (thème Velours).
+    b.shadow = b:CreateTexture(nil, "BACKGROUND", nil, -2)
+    b.shadow:SetTexture(WHITE)
+    b.shadow:SetVertexColor(0, 0, 0, 0)
+    b.shadow:SetPoint("CENTER", 0, -2)
+    b.gloss = b:CreateTexture(nil, "OVERLAY", nil, 0)
+    b.gloss:SetTexture(WHITE)
+    b.gloss:SetPoint("CENTER")
+    b.gloss:SetAlpha(0)
     b.masks = {}
-    for i, tex in ipairs({b.glow, b.rim, b.icon, b.lit, b.shine}) do
+    for i, tex in ipairs({b.glow, b.rim, b.icon, b.lit, b.shine, b.shadow, b.gloss}) do
         local mask = b:CreateMaskTexture()
         mask:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         mask:SetAllPoints(tex)
@@ -955,8 +966,27 @@ end
 
 function R.Paint(b, size, icon, color, shape, label)
     local c = R.COLOR[color or ""] or R.COLOR["or"]
-    local edge = c[3] and math.max(2, math.floor(size / 16)) or 0
+    local th = addon.Theme()
+    local edge = c[3] and math.max(2, math.floor(size / (th.rimThin or 16))) or 0
     b:SetSize(size, size)
+    if b.shadow then
+        b.shadow:SetSize(size + 8, size + 8)
+        b.shadow:SetVertexColor(0, 0, 0, th.shadow or 0)
+        local a = th.gloss or 0
+        b.gloss:SetSize(size - edge * 2, size - edge * 2)
+        if a > 0 then
+            b.gloss:SetAlpha(1)
+            if b.gloss.SetGradient and CreateColor then
+                pcall(b.gloss.SetGradient, b.gloss, "VERTICAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, a))
+            elseif b.gloss.SetGradientAlpha then
+                pcall(b.gloss.SetGradientAlpha, b.gloss, "VERTICAL", 1, 1, 1, 0, 1, 1, 1, a)
+            else
+                b.gloss:SetVertexColor(1, 1, 1, a * .4)
+            end
+        else
+            b.gloss:SetAlpha(0)
+        end
+    end
     b.icon:SetTexture(I(icon) or QUESTION)
     b.rim:SetSize(size, size)
     b.icon:SetSize(size - edge * 2, size - edge * 2)
@@ -966,7 +996,9 @@ function R.Paint(b, size, icon, color, shape, label)
         b.shine:SetSize(size - edge * 2, size - edge * 2)
     end
     if c[3] then
-        b.rim:SetVertexColor(c[3], c[4], c[5], 1)
+        -- Velours : couleur du bord adoucie (mêlée de blanc), plus élégante qu'une couleur pure.
+        local s = th.rimSoft or 0
+        b.rim:SetVertexColor(c[3] + (1 - c[3]) * s * .45, c[4] + (1 - c[4]) * s * .45, c[5] + (1 - c[5]) * s * .45, 1)
         b.rim:Show()
     else
         b.rim:Hide()
@@ -974,7 +1006,7 @@ function R.Paint(b, size, icon, color, shape, label)
     b.glow:SetVertexColor(c[3] or 1, c[4] or .85, c[5] or .4, .5)
     local round = shape ~= "square"
     if round ~= b.round then
-        for i, tex in ipairs({b.glow, b.rim, b.icon, b.lit or false, b.shine or false}) do
+        for i, tex in ipairs({b.glow, b.rim, b.icon, b.lit or false, b.shine or false, b.shadow or false, b.gloss or false}) do
             if tex and round then tex:AddMaskTexture(b.masks[i]) elseif tex then tex:RemoveMaskTexture(b.masks[i]) end
         end
         b.round = round
@@ -1284,10 +1316,21 @@ function R.Build()
         end
         formes:SetScript("OnEvent", function() pcall(R.UpdateForms) end)
     end
-    ring.edge = Disc(ring, -8, 1, .82, .32, .95)
-    ring.plate = Disc(ring, -7, .03, .05, .09, .9)
-    ring.edge2 = Disc(ring, -6, 1, .82, .32, .45)
-    ring.inner = Disc(ring, -5, .06, .09, .15, .95)
+    -- 3.0 : disques aux couleurs du thème, et (menu rond) un voile sombre sur tout l'écran derrière lui.
+    local TC = addon.TC
+    if not R.opts.fixed then
+        ring.veil = ring:CreateTexture(nil, "BACKGROUND", nil, -8)
+        ring.veil:SetTexture(WHITE)
+        ring.veil:SetVertexColor(0, 0, 0, addon.Theme().veil or 0)
+        ring.veil:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -50, 50)
+        ring.veil:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", 50, -50)
+        -- Ombre douce sous le rond.
+        ring.shadow = Disc(ring, -7, 0, 0, 0, .35)
+    end
+    ring.edge = Disc(ring, -6, TC("ringEdge"))
+    ring.plate = Disc(ring, -5, TC("ringPlate"))
+    ring.edge2 = Disc(ring, -4, TC("ringEdge2"))
+    ring.inner = Disc(ring, -3, TC("ringInner"))
     ring.title = ring:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     ring.title:SetPoint("CENTER", 0, 18)
     ring.title:SetWidth(90)
@@ -1670,7 +1713,9 @@ function R.PlaceRing()
     local width, height = UIParent:GetWidth() / scale, UIParent:GetHeight() / scale
     local half = ring:GetWidth() / 2
     local x, y
-    if cfg.open ~= "center" then x, y = main:GetCenter() end
+    -- 3.0 : le menu rond s'ouvre au milieu de l'écran (réglage « Menu rond au centre », onglet Ambiance).
+    local centered = cfg.open == "center" or (not R.opts.fixed and not (StreamingTouchDB or {}).ringAtKey)
+    if not centered then x, y = main:GetCenter() end
     x, y = x or width / 2, y or height / 2
     if cfg.open == "fixed" then
         -- Toujours affiché : collé à la touche (déjà gardée dans l'écran).
@@ -1697,7 +1742,14 @@ function R.Mark(index)
     if page then
         R.ring.title:SetText(page.name or "")
         local c = R.COLOR[page.color or ""]
-        if c and c[3] then R.ring.edge:SetVertexColor(c[3], c[4], c[5], .95) else R.ring.edge:SetVertexColor(1, .82, .32, .95) end
+        local er, eg, eb, ea = addon.TC("ringEdge")
+        if c and c[3] then
+            -- Velours : la couleur de la page, adoucie (mêlée de blanc) et à demi transparente.
+            local soft = addon.Theme().rimSoft or 0
+            R.ring.edge:SetVertexColor(c[3] + (1 - c[3]) * soft * .5, c[4] + (1 - c[4]) * soft * .5, c[5] + (1 - c[5]) * soft * .5, ea)
+        else
+            R.ring.edge:SetVertexColor(er, eg, eb, ea)
+        end
         -- Toujours affiché avec plusieurs pages : la touche montre la page en cours.
         if cfg.open == "fixed" and #cfg.pages > 1 and R.main then
             R.main.icon:SetTexture(I(page.icon) or QUESTION)
@@ -1958,6 +2010,10 @@ function R.Layout()
     R.Paint(main, keyless and 44 or 54, cfg.keyIcon or R.opts.keyIcon or R.KEYICON, cfg.keyColor or "or", cfg.keyShape or cfg.shape, cfg.labels and R.opts.label or "")
     main.rim:SetAlpha(keyless and 0 or 1)
     main.icon:SetAlpha(keyless and 0 or 1)
+    if keyless then
+        main.shadow:SetVertexColor(0, 0, 0, 0)
+        main.gloss:SetAlpha(0)
+    end
     main:EnableMouse(not keyless)
     main.label:ClearAllPoints()
     if mobile and keyless then
@@ -2027,6 +2083,11 @@ function R.Layout()
     ring.plate:SetSize(outer * 2 - 5, outer * 2 - 5)
     ring.edge2:SetSize(mid * 2, mid * 2)
     ring.inner:SetSize(mid * 2 - 3, mid * 2 - 3)
+    if ring.shadow then
+        ring.shadow:SetSize(outer * 2 + 18, outer * 2 + 18)
+        ring.shadow:SetShown(not fixed)
+    end
+    if ring.veil then ring.veil:SetVertexColor(0, 0, 0, (not fixed and addon.Theme().veil) or 0) end
     ring:SetAttribute("pages", count)
     -- CH : rôles des pages. Premier essai : Mêlée (page 2) en couche 2, Tirs (page 1) en combat.
     if R.opts.fixed and not cfg.rolesV1 then
@@ -5419,7 +5480,8 @@ local function Pill(parent, width, height, text, onClick, icon)
     function b:Paint(on)
         self.on = on
         self:Look(on)
-        if on then self.text:SetTextColor(.08, .06, .02) else self.text:SetTextColor(.93, .95, 1) end
+        local t = addon.Theme()
+        if on then self.text:SetTextColor(unpack(t.onText)) else self.text:SetTextColor(unpack(t.text)) end
     end
     b:SetScript("OnMouseDown", function(self) self:Look(self.on, true, true) end)
     b:SetScript("OnMouseUp", function(self) self:Paint(self.on) end)
@@ -5431,10 +5493,11 @@ local function Pill(parent, width, height, text, onClick, icon)
 end
 
 local function Section(parent, text, x, y, width)
-    local f = Font(parent, "GameFontNormal", text, 1, .82, .32)
+    local sr, sg, sb = addon.TC("section")
+    local f = Font(parent, "GameFontNormal", text, sr, sg, sb)
     f:SetPoint("TOPLEFT", x, y)
     local line = parent:CreateTexture(nil, "ARTWORK")
-    line:SetColorTexture(1, .82, .32, .35)
+    line:SetColorTexture(sr, sg, sb, .3)
     line:SetSize(width or 300, 1)
     line:SetPoint("TOPLEFT", x, y - 16)
     return f
@@ -5475,32 +5538,33 @@ function G.Build()
     p:SetScript("OnDragStop", p.StopMovingOrSizing)
     -- Fond aux coins arrondis : un liseré or, puis le fond bleu nuit.
     p.edge = RoundBox(p, "BACKGROUND", -8, 24, 0)
-    p.edge:SetColor(1, .82, .32, .9)
+    p.edge:SetColor(addon.TC("panelEdge"))
     p.back = RoundBox(p, "BACKGROUND", -7, 22.5, 1.5)
-    p.back:SetColor(.025, .045, .085, .97)
+    p.back:SetColor(addon.TC("panel"))
     tinsert(UISpecialFrames, "StreamingTouchSettings")
     -- Bandeau du haut : logo rond, nom de l'addon, sous-titre, croix ronde.
     local head = CreateFrame("Frame", nil, p)
     head:SetPoint("TOPLEFT", 8, -8)
     head:SetPoint("TOPRIGHT", -8, -8)
     head:SetHeight(56)
-    RoundBox(head, "BACKGROUND", 0, 18, 0):SetColor(.08, .18, .34, .9)
+    RoundBox(head, "BACKGROUND", 0, 18, 0):SetColor(addon.TC("head"))
     -- Logo : l'icône de Streaming Touch (téléphone, joystick, toucher), déjà ronde et bordée d'or.
     local logo = head:CreateTexture(nil, "ARTWORK")
     logo:SetTexture("Interface\\AddOns\\StreamingTouch\\Media\\Icon")
     logo:SetSize(46, 46)
     logo:SetPoint("LEFT", 6, 0)
     p.logo = logo
-    p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", 1, .86, .45)
+    local th = addon.Theme()
+    p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", unpack(th.title))
     p.title:SetPoint("TOPLEFT", 60, -11)
-    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages", .72, .8, .92)
+    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0", unpack(th.sub))
     p.subtitle:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
     local close = CreateFrame("Button", nil, head)
     close:SetSize(32, 32)
     close:SetPoint("RIGHT", -12, 0)
     close.edge = RoundBox(close, "BACKGROUND", 1, 16, 0)
     close.fill = RoundBox(close, "BACKGROUND", 2, 14.5, 1.5)
-    close.edge:SetColor(1, .82, .32, .85)
+    close.edge:SetColor(addon.TC("panelEdge"))
     close.fill:SetColor(.38, .07, .07, .95)
     close.x = Font(close, "GameFontNormalLarge", "X", 1, .9, .8)
     close.x:SetPoint("CENTER", 0, 1)
@@ -5523,6 +5587,8 @@ function G.Build()
     local tabW = math.floor((668 - (visible - 1) * 6) / visible)
     for i, t in ipairs(tabs) do
         local b = Pill(p, tabW, 38, t[1], function() G.Open(i) end, t[2])
+        -- Beaucoup d'onglets (3.0 : Ambiance en plus) : texte plus petit pour qu'il tienne.
+        if tabW < 104 and GameFontHighlightSmall then b.text:SetFontObject(GameFontHighlightSmall) end
         local shown = i == 1 and 0 or i - 2
         b:SetPoint("TOPLEFT", 16 + shown * (tabW + 6), -72)
         b:SetShown(i ~= 2)

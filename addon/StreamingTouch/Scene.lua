@@ -1,0 +1,556 @@
+-- Streaming Touch (licence MIT, voir LICENSE.txt).
+-- Ambiance (3.0) : l'écran s'adapte au moment.
+--   Mode combat : dès qu'un ennemi est ciblé ou que le combat commence, le chat, le guide RestedXP et le
+--   suivi des quêtes s'effacent en douceur ; il ne reste que l'arc de sorts, les cadres et la cible.
+--   Un léger halo rouge borde l'écran. Le compteur de dégâts, lui, n'apparaît qu'en combat.
+--   Mode calme : quelques secondes après le combat, tout revient.
+-- Et aussi : les sacs ne passent plus sous l'arc de sorts, les sorts « en alerte » (procs) brillent
+-- sur l'arc, et l'onglet « Ambiance » de /stouch règle tout (avec le thème de l'interface).
+-- Rien de tout ça ne touche aux boutons sécurisés : marche aussi en plein combat.
+local _, addon = ...
+if not addon or not addon.enabled then return end
+
+local Sc = {fade = {}, hid = {}, procs = {}}
+addon.scene = Sc
+
+local function Say(text) print("|cffe8c46aStreaming Touch|r : " .. text) end
+local function DB()
+    StreamingTouchDB = StreamingTouchDB or {}
+    return StreamingTouchDB
+end
+
+Sc.DEFAULT = {on = true, delay = 3, chat = true, guide = true, quests = true, minimap = false,
+    meterPeace = true, vignette = true, procs = true, bags = true}
+
+function Sc.Config()
+    local db = DB()
+    if type(db.scene) ~= "table" then db.scene = {} end
+    for k, v in pairs(Sc.DEFAULT) do
+        if db.scene[k] == nil then db.scene[k] = v end
+    end
+    return db.scene
+end
+
+-- ===== Ce qui s'efface : par groupe ==========================================================
+local function Add(list, f)
+    if type(f) == "string" then f = _G[f] end
+    if f and type(f) == "table" and f.SetAlpha and f.IsShown then list[#list + 1] = f end
+end
+
+Sc.GROUPS = {
+    chat = function()
+        local list = {}
+        for i = 1, (NUM_CHAT_WINDOWS or 10) do
+            Add(list, "ChatFrame" .. i)
+            Add(list, "ChatFrame" .. i .. "Tab")
+            Add(list, "ChatFrame" .. i .. "ButtonFrame")
+        end
+        Add(list, "GeneralDockManager")
+        Add(list, "ChatFrameMenuButton")
+        Add(list, "ChatFrameChannelButton")
+        Add(list, "ChatFrameToggleVoiceDeafenButton")
+        Add(list, "ChatFrameToggleVoiceMuteButton")
+        Add(list, addon.chatSizeKey)
+        return list
+    end,
+    guide = function()
+        local list = {}
+        for _, name in ipairs({"RXPFrame", "RXPFrameScrollFrame", "RXP_GuideFrame"}) do Add(list, name) end
+        return list
+    end,
+    quests = function()
+        local list = {}
+        for _, name in ipairs({"Questie_BaseFrame", "QuestWatchFrame", "WatchFrame", "ObjectiveTrackerFrame"}) do Add(list, name) end
+        return list
+    end,
+    minimap = function()
+        local list = {}
+        Add(list, "MinimapCluster")
+        if #list == 0 then Add(list, "Minimap") end
+        return list
+    end,
+    meter = function()
+        local list = {}
+        for _, name in ipairs({"DamageMeter", "DamageMeterSessionWindow1", "DetailsBaseFrame1", "DetailsBaseFrame2",
+            "SkadaBarWindowSkada", "Recount_MainWindow"}) do Add(list, name) end
+        return list
+    end,
+}
+-- Groupes qu'on peut cacher pour de vrai (Hide) hors combat : leurs fenêtres ne prennent plus le doigt.
+-- Le chat, lui, devient seulement transparent (sa ligne de saisie doit pouvoir s'ouvrir à tout moment).
+Sc.HIDE_OK = {guide = true, quests = true, meter = true}
+
+-- ===== Fondu : on vise une transparence, elle y va en douceur (0,35 s) ======================
+local DURATION = .35
+function Sc.Want(frame, alpha, group)
+    local f = Sc.fade[frame]
+    if not f then
+        f = {}
+        Sc.fade[frame] = f
+    end
+    -- Au repos, le jeu ou l'addon a pu changer sa transparence : on repart de la vraie valeur.
+    if f.want == nil or f.a == nil then f.a = frame:GetAlpha() or 1 end
+    f.want, f.group = alpha, group
+    Sc.ticker:Show()
+end
+
+local function CanHide(frame)
+    if not InCombatLockdown() then return true end
+    local ok, protected = pcall(frame.IsProtected, frame)
+    return ok and not protected
+end
+
+function Sc.Step(elapsed)
+    local busy = false
+    local speed = (elapsed or 0) / DURATION
+    for frame, f in pairs(Sc.fade) do
+        if f.want then
+            local a = f.a
+            if a < f.want then a = math.min(f.want, a + speed) elseif a > f.want then a = math.max(f.want, a - speed) end
+            f.a = a
+            pcall(frame.SetAlpha, frame, a)
+            if a ~= f.want then
+                busy = true
+            elseif a == 0 and Sc.HIDE_OK[f.group] and frame:IsShown() and CanHide(frame) then
+                -- Effacé : on le cache vraiment, pour qu'il ne prenne plus les appuis.
+                if pcall(frame.Hide, frame) then Sc.hid[frame] = true end
+            elseif a >= 1 then
+                f.want = nil
+            end
+        end
+    end
+    -- Le halo de combat suit le même rythme.
+    local v = Sc.vignette
+    if v and v.want then
+        local a = v:GetAlpha()
+        if a < v.want then a = math.min(v.want, a + speed * .8) elseif a > v.want then a = math.max(v.want, a - speed * .6) end
+        v:SetAlpha(a)
+        if a ~= v.want then busy = true else v:SetShown(a > 0) end
+    end
+    if not busy then Sc.ticker:Hide() end
+end
+
+-- ===== Combat ou calme ? =====================================================================
+local CRITTER = {Critter = true, Bestiole = true, ["Alimaña"] = true, Kleintier = true, Animale = true, Animal = true}
+function Sc.Hostile()
+    if not UnitExists("target") then return false end
+    local ok, can = pcall(UnitCanAttack, "player", "target")
+    if not ok or not can then return false end
+    if UnitIsDead("target") then return false end
+    local okType, kind = pcall(UnitCreatureType, "target")
+    if okType and kind and CRITTER[kind] then return false end
+    return true
+end
+function Sc.Fighting()
+    if UnitAffectingCombat and (UnitAffectingCombat("player") or (UnitExists("pet") and UnitAffectingCombat("pet"))) then return true end
+    if InCombatLockdown() then return true end
+    return Sc.Hostile()
+end
+local function Typing()
+    local ok, box = pcall(function() return ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow() end)
+    return ok and box ~= nil
+end
+
+-- Applique l'état voulu à chaque groupe. fight : mode combat.
+function Sc.Apply(fight)
+    local cfg = Sc.Config()
+    if not cfg.on then fight = false end
+    Sc.fight = fight
+    for key, get in pairs(Sc.GROUPS) do
+        local target
+        if key == "meter" then
+            target = (cfg.on and cfg.meterPeace and not fight) and 0 or 1
+        elseif key == "minimap" then
+            target = (fight and cfg.minimap) and .35 or 1
+        elseif key == "chat" then
+            target = (fight and cfg.chat and not Typing()) and 0 or 1
+        else
+            target = (fight and cfg[key]) and 0 or 1
+        end
+        local ok, list = pcall(get)
+        for _, frame in ipairs(ok and list or {}) do
+            if target < 1 then
+                -- Une fenêtre déjà fermée par le joueur n'est pas touchée (elle ne reviendra pas toute seule).
+                if frame:IsShown() or Sc.hid[frame] then Sc.Want(frame, target, key) end
+            elseif Sc.fade[frame] or Sc.hid[frame] then
+                if Sc.hid[frame] and CanHide(frame) then
+                    Sc.hid[frame] = nil
+                    pcall(frame.Show, frame)
+                end
+                Sc.Want(frame, 1, key)
+            end
+        end
+    end
+    if Sc.vignette then
+        Sc.vignette.want = (fight and cfg.vignette) and .55 or 0
+        if Sc.vignette.want > 0 then Sc.vignette:Show() end
+        Sc.ticker:Show()
+    end
+end
+
+-- Entrée en combat : tout de suite. Sortie : après le délai, s'il n'y a plus rien.
+function Sc.Check()
+    local fight = Sc.Fighting()
+    if fight then
+        Sc.leaveAt = nil
+        if not Sc.fight then Sc.Apply(true) end
+    elseif Sc.fight then
+        if not Sc.leaveAt then Sc.leaveAt = GetTime() + (Sc.Config().delay or 3) end
+        if GetTime() >= Sc.leaveAt then
+            Sc.leaveAt = nil
+            Sc.Apply(false)
+        end
+    end
+end
+
+-- Pendant le combat, une fenêtre que son addon remontre (guide qui change d'étape…) reste effacée.
+function Sc.Guard()
+    if not Sc.fight then return end
+    for frame, f in pairs(Sc.fade) do
+        if f.want == 0 and frame:IsShown() and frame:GetAlpha() > .01 and f.a == 0 then pcall(frame.SetAlpha, frame, 0) end
+    end
+    -- On écrit dans le chat : il revient le temps d'écrire.
+    local cfg = Sc.Config()
+    if cfg.chat then
+        local typing = Typing()
+        if typing ~= Sc.typing then
+            Sc.typing = typing
+            local ok, list = pcall(Sc.GROUPS.chat)
+            for _, frame in ipairs(ok and list or {}) do Sc.Want(frame, typing and 1 or 0, "chat") end
+        end
+    end
+end
+
+-- Essai : 6 secondes de mode combat, depuis les réglages.
+function Sc.Preview()
+    Sc.preview = GetTime() + 6
+    Sc.Apply(true)
+    Say("aperçu du mode combat (6 secondes).")
+end
+
+-- ===== Halo de combat =========================================================================
+function Sc.BuildVignette()
+    if Sc.vignette then return end
+    local v = CreateFrame("Frame", nil, UIParent)
+    v:SetAllPoints(UIParent)
+    v:SetFrameStrata("BACKGROUND")
+    v:SetFrameLevel(0)
+    v:EnableMouse(false)
+    local t = v:CreateTexture(nil, "BACKGROUND")
+    t:SetAllPoints()
+    t:SetTexture("Interface\\FullScreenTextures\\LowHealth")
+    t:SetVertexColor(.75, .12, .08)
+    if t.SetBlendMode then t:SetBlendMode("ADD") end
+    v.tex = t
+    v:SetAlpha(0)
+    v:Hide()
+    Sc.vignette = v
+end
+
+-- ===== Sacs : jamais sous l'arc de sorts ======================================================
+-- Après que le jeu a placé les sacs, s'ils mordent sur l'arc (ou la barre « Divers »), on les décale
+-- vers la gauche, juste ce qu'il faut. Hors combat seulement (fenêtres du jeu).
+local function ScreenLeft(f)
+    local l = f and f.GetLeft and f:GetLeft()
+    if not l then return end
+    return l * f:GetEffectiveScale()
+end
+function Sc.ArcLeft()
+    local left
+    local function take(b)
+        if b and b.IsVisible and b:IsVisible() and (b:GetAlpha() or 0) > .05 then
+            local l = ScreenLeft(b)
+            if l then left = left and math.min(left, l) or l end
+        end
+    end
+    local S = addon.spells
+    if S and S.pool then
+        for i = 1, S.used or 0 do take(S.pool[i]) end
+        for _, a in ipairs(S.arrows or {}) do take(a) end
+    end
+    local Q = addon.barre
+    if Q then
+        take(Q.handle)
+        for _, b in ipairs(Q.buttons or {}) do take(b) end
+    end
+    return left
+end
+local function BagFrames()
+    local list = {}
+    local combined = _G.ContainerFrameCombinedBags
+    if combined and combined:IsShown() then list[#list + 1] = combined end
+    for i = 1, (NUM_CONTAINER_FRAMES or 13) do
+        local f = _G["ContainerFrame" .. i]
+        if f and f:IsShown() then list[#list + 1] = f end
+    end
+    return list
+end
+function Sc.PlaceBags()
+    if not Sc.Config().bags or InCombatLockdown() then return end
+    local frames = BagFrames()
+    if #frames == 0 then return end
+    local arc = Sc.ArcLeft()
+    if not arc then return end
+    local right
+    for _, f in ipairs(frames) do
+        local r = f:GetRight()
+        if r then
+            r = r * f:GetEffectiveScale()
+            right = right and math.max(right, r) or r
+        end
+    end
+    local gap = 14 * UIParent:GetEffectiveScale()
+    if not right or right <= arc - gap then return end
+    local shift = right - (arc - gap)
+    for _, f in ipairs(frames) do
+        local s = f:GetEffectiveScale()
+        local l, b = f:GetLeft(), f:GetBottom()
+        if l and b then
+            local newLeft = math.max(8, l * s - shift) / s
+            pcall(function()
+                f:ClearAllPoints()
+                f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", newLeft * s / UIParent:GetEffectiveScale(), b * s / UIParent:GetEffectiveScale())
+            end)
+        end
+    end
+end
+function Sc.HookBags()
+    if Sc.bagsHooked then return end
+    Sc.bagsHooked = true
+    if type(UpdateContainerFrameAnchors) == "function" then
+        hooksecurefunc("UpdateContainerFrameAnchors", function() pcall(Sc.PlaceBags) end)
+    end
+    local function later() C_Timer.After(0, function() pcall(Sc.PlaceBags) end) end
+    local combined = _G.ContainerFrameCombinedBags
+    if combined then combined:HookScript("OnShow", later) end
+    for i = 1, (NUM_CONTAINER_FRAMES or 13) do
+        local f = _G["ContainerFrame" .. i]
+        if f then f:HookScript("OnShow", later) end
+    end
+end
+
+-- ===== Sorts en alerte (procs) : un halo doré qui respire sur l'arc ===========================
+local BORDER = "Interface\\Buttons\\UI-ActionButton-Border"
+local function SpellName(id)
+    if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
+    if GetSpellInfo then return (GetSpellInfo(id)) end
+end
+local function Halo(b, on)
+    if not on then
+        if b.stProc then
+            b.stProc.anim:Stop()
+            b.stProc:Hide()
+        end
+        return
+    end
+    if not b.stProc then
+        local t = b:CreateTexture(nil, "OVERLAY", nil, 7)
+        t:SetTexture(BORDER)
+        if t.SetBlendMode then t:SetBlendMode("ADD") end
+        t:SetVertexColor(1, .86, .5)
+        t:SetPoint("CENTER")
+        local g = t:CreateAnimationGroup()
+        g:SetLooping("BOUNCE")
+        local a = g:CreateAnimation("Alpha")
+        if a.SetFromAlpha then
+            a:SetFromAlpha(.35)
+            a:SetToAlpha(1)
+        elseif a.SetChange then
+            a:SetChange(.65)
+        end
+        a:SetDuration(.6)
+        if a.SetSmoothing then a:SetSmoothing("IN_OUT") end
+        t.anim = g
+        b.stProc = t
+    end
+    local w = (b:GetWidth() or 50) * 1.85
+    b.stProc:SetSize(w, w)
+    b.stProc:Show()
+    if not b.stProc.anim:IsPlaying() then b.stProc.anim:Play() end
+end
+local function Matches(b, id, name)
+    if not b or not b:IsShown() then return false end
+    if b.spellID and b.spellID == id then return true end
+    return name ~= nil and b.spell == name
+end
+function Sc.Glows()
+    local on = Sc.Config().procs
+    local names = {}
+    for id in pairs(Sc.procs) do names[id] = SpellName(id) end
+    local function each(b)
+        if not b then return end
+        local lit = false
+        if on then
+            for id, name in pairs(names) do
+                if Matches(b, id, name) then lit = true break end
+            end
+        end
+        Halo(b, lit)
+    end
+    local S = addon.spells
+    if S and S.pool then
+        for i = 1, #S.pool do each(S.pool[i]) end
+        for _, pop in ipairs(S.flyPool or {}) do
+            for _, btn in ipairs(pop.buttons or {}) do each(btn) end
+        end
+    end
+    local Q = addon.barre
+    if Q then for _, b in ipairs(Q.buttons or {}) do each(b) end end
+end
+
+-- ===== Événements ============================================================================
+Sc.ticker = CreateFrame("Frame")
+Sc.ticker:Hide()
+Sc.ticker:SetScript("OnUpdate", function(_, elapsed) Sc.Step(elapsed) end)
+
+Sc.clock = CreateFrame("Frame")
+Sc.clock:SetScript("OnUpdate", function(self, elapsed)
+    self.wait = (self.wait or 0) - (elapsed or 0)
+    if self.wait > 0 then return end
+    self.wait = .25
+    if Sc.preview then
+        if GetTime() < Sc.preview then return end
+        Sc.preview = nil
+        Sc.fight = true
+    end
+    pcall(Sc.Check)
+    pcall(Sc.Guard)
+end)
+
+Sc.events = CreateFrame("Frame")
+for _, ev in ipairs({"PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+    "PLAYER_TARGET_CHANGED", "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", "BAG_OPEN"}) do
+    pcall(Sc.events.RegisterEvent, Sc.events, ev)
+end
+Sc.events:SetScript("OnEvent", function(_, event, arg)
+    if event == "PLAYER_LOGIN" then
+        Sc.Config()
+        Sc.BuildVignette()
+        pcall(Sc.HookBags)
+        -- L'arc se refait : les halos suivent les nouveaux boutons.
+        if addon.spells and addon.spells.Layout then
+            hooksecurefunc(addon.spells, "Layout", function() pcall(Sc.Glows) end)
+        end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        Sc.fight = nil
+        C_Timer.After(1, function() pcall(Sc.Apply, Sc.Fighting()) end)
+    elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_TARGET_CHANGED" then
+        pcall(Sc.Check)
+    elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
+        if arg then Sc.procs[arg] = true end
+        pcall(Sc.Glows)
+    elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
+        if arg then Sc.procs[arg] = nil end
+        pcall(Sc.Glows)
+    elseif event == "BAG_OPEN" then
+        C_Timer.After(0, function() pcall(Sc.PlaceBags) end)
+    end
+end)
+
+-- ===== Onglet « Ambiance » de /stouch ==========================================================
+local function Refresh()
+    if addon.settings and addon.settings.Refresh then addon.settings.Refresh() end
+end
+function Sc.Toggle(key)
+    local cfg = Sc.Config()
+    cfg[key] = not cfg[key]
+    if key == "bags" and cfg.bags then pcall(Sc.PlaceBags) end
+    if key == "procs" then pcall(Sc.Glows) end
+    pcall(Sc.Apply, Sc.Fighting())
+    Refresh()
+end
+
+addon.extraTabs = addon.extraTabs or {}
+table.insert(addon.extraTabs, {
+    name = "Ambiance", icon = "Interface\\Icons\\Spell_Holy_MindVision",
+    build = function(page, G) Sc.BuildSettings(page, G) end,
+    refresh = function(page) Sc.RefreshSettings(page) end,
+})
+
+function Sc.BuildSettings(page, G)
+    local Pill, Font, Section, Stepper = G.Pill, G.Font, G.Section, G.Stepper
+    local s = page
+    s.toggles = {}
+    local function Toggle(key, label, x, y, w, icon)
+        local b = Pill(s, w or 150, 30, label, function() Sc.Toggle(key) end, icon)
+        b:SetPoint("TOPLEFT", x, y)
+        s.toggles[key] = b
+        return b
+    end
+
+    Section(s, "Mode combat / mode calme", 0, 0, 668)
+    s.on = Pill(s, 120, 30, "Activé", function() Sc.Config().on = true pcall(Sc.Apply, Sc.Fighting()) Refresh() end)
+    s.on:SetPoint("TOPLEFT", 0, -22)
+    s.off = Pill(s, 120, 30, "Coupé", function() Sc.Config().on = false pcall(Sc.Apply, false) Refresh() end)
+    s.off:SetPoint("LEFT", s.on, "RIGHT", 6, 0)
+    s.delayLabel = Font(s, "GameFontNormalSmall", "Retour au calme après")
+    s.delayLabel:SetPoint("TOPLEFT", 270, -31)
+    s.delay = Stepper(s, 410, -22, function()
+        local c = Sc.Config() c.delay = math.max(1, (c.delay or 3) - 1) Refresh()
+    end, function()
+        local c = Sc.Config() c.delay = math.min(15, (c.delay or 3) + 1) Refresh()
+    end)
+    s.try = Pill(s, 100, 30, "Essayer", function() Sc.Preview() end, "Interface\\Icons\\Ability_Hunter_SniperShot")
+    s.try:SetPoint("TOPLEFT", 568, -22)
+    s.help = Font(s, "GameFontHighlightSmall", "Le mode combat démarre dès qu'un ennemi est ciblé ou qu'un combat commence. Ton arc de sorts, ton bouton Tir et les cadres restent toujours là.")
+    s.help:SetPoint("TOPLEFT", 0, -60)
+    s.help:SetWidth(660)
+    s.help:SetJustifyH("LEFT")
+
+    Section(s, "En combat, effacer", 0, -92, 668)
+    Toggle("chat", "Le chat", 0, -114, 130, "Interface\\Icons\\INV_Letter_15")
+    Toggle("guide", "Guide RestedXP", 136, -114, 170, "Interface\\Icons\\INV_Misc_Book_09")
+    Toggle("quests", "Suivi des quêtes", 312, -114, 176, "Interface\\Icons\\INV_Misc_Note_01")
+    Toggle("minimap", "Atténuer la carte", 494, -114, 174, "Interface\\Icons\\INV_Misc_Map_01")
+
+    Section(s, "Effets", 0, -160, 668)
+    Toggle("vignette", "Halo de combat", 0, -182, 170, "Interface\\Icons\\Spell_Fire_SealOfFire")
+    Toggle("procs", "Sorts en alerte", 176, -182, 170, "Interface\\Icons\\Spell_Holy_SurgeOfLight")
+    Toggle("meterPeace", "Dégâts seulement en combat", 352, -182, 250, "Interface\\Icons\\Ability_Warrior_BattleShout")
+
+    Section(s, "Écran", 0, -228, 668)
+    Toggle("bags", "Sacs hors de l'arc", 0, -250, 190, "Interface\\Icons\\INV_Misc_Bag_08")
+    s.ringCenter = Pill(s, 210, 30, "Menu rond au centre", function()
+        local db = DB()
+        db.ringAtKey = not db.ringAtKey or nil
+        Refresh()
+    end, "Interface\\Icons\\INV_Misc_Gem_Variety_01")
+    s.ringCenter:SetPoint("TOPLEFT", 196, -250)
+
+    Section(s, "Thème de l'interface", 0, -296, 668)
+    s.themes = {}
+    local x = 0
+    for _, key in ipairs({"velours", "classique"}) do
+        local t = addon.THEMES[key]
+        local b = Pill(s, 140, 30, t.name, function()
+            DB().theme = key
+            Refresh()
+        end)
+        b:SetPoint("TOPLEFT", x, -318)
+        b.key = key
+        s.themes[#s.themes + 1] = b
+        x = x + 146
+    end
+    s.reload = Pill(s, 210, 30, "Recharger pour voir", function() if ReloadUI then ReloadUI() end end, "Interface\\Icons\\Spell_Holy_Resurrection")
+    s.reload:SetPoint("TOPLEFT", 300, -318)
+    s.themeHelp = Font(s, "GameFontHighlightSmall", "Le thème change les menus, les boutons et cette fenêtre (après « Recharger »).")
+    s.themeHelp:SetPoint("TOPLEFT", 0, -356)
+    s.themeHelp:SetWidth(660)
+    s.themeHelp:SetJustifyH("LEFT")
+end
+
+function Sc.RefreshSettings(page)
+    if not page or not page.toggles then return end
+    local cfg = Sc.Config()
+    page.on:Paint(cfg.on)
+    page.off:Paint(not cfg.on)
+    page.delay:SetText((cfg.delay or 3) .. " s")
+    for key, b in pairs(page.toggles) do b:Paint(cfg[key] and true or false) end
+    page.ringCenter:Paint(not DB().ringAtKey)
+    local current = DB().theme or "velours"
+    for _, b in ipairs(page.themes) do b:Paint(b.key == current) end
+end
+
+-- /stcombat : essai du mode combat.
+SLASH_STREAMINGTOUCHCOMBAT1 = "/stcombat"
+SlashCmdList.STREAMINGTOUCHCOMBAT = function() Sc.Preview() end
