@@ -901,10 +901,13 @@ function R.HoldBadge(b, hold, size)
             tex:AddMaskTexture(mask)
         end
     end
-    local side = math.max(14, (size or 50) * .4)
-    b.holdRim:SetSize(side + 3, side + 3)
+    -- 3.3 : pastille plus discrète (plus petite, liseré fin et doux, légèrement transparente).
+    local side = math.max(11, (size or 50) * .27)
+    b.holdRim:SetSize(side + 2, side + 2)
+    b.holdRim:SetVertexColor(1, .88, .6, .8)
     b.holdRim:ClearAllPoints()
-    b.holdRim:SetPoint("CENTER", b, "TOPRIGHT", -side * .3, -side * .3)
+    b.holdRim:SetPoint("CENTER", b, "TOPRIGHT", -side * .45, -side * .45)
+    b.holdBadge:SetAlpha(.9)
     b.holdBadge:SetSize(side, side)
     b.holdBadge:ClearAllPoints()
     b.holdBadge:SetPoint("CENTER", b.holdRim, "CENTER")
@@ -1488,6 +1491,46 @@ function R.AddCooldown(b)
     b.cooldown:SetAllPoints(b.icon)
     if b.cooldown.SetUseCircularEdge then b.cooldown:SetUseCircularEdge(true) end
     if b.cooldown.SetHideCountdownNumbers then b.cooldown:SetHideCountdownNumbers(false) end
+    -- 3.3 : gros chiffres de recharge, lisibles sur un téléphone.
+    if not R.cdFont and CreateFont then
+        R.cdFont = CreateFont("StreamingTouchCooldownFont")
+        R.cdFont:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 21, "THICKOUTLINE")
+        R.cdFont:SetTextColor(1, .95, .8)
+    end
+    if R.cdFont and b.cooldown.SetCountdownFont then pcall(b.cooldown.SetCountdownFont, b.cooldown, "StreamingTouchCooldownFont") end
+    -- Un éclat doré quand une longue recharge se termine : le sort est prêt.
+    b.cooldown:HookScript("OnCooldownDone", function(cd)
+        if cd.stLong then
+            cd.stLong = nil
+            pcall(R.Ready, b)
+        end
+    end)
+end
+function R.Ready(b)
+    if not b:IsVisible() then return end
+    if not b.bling then
+        local t = b:CreateTexture(nil, "OVERLAY", nil, 7)
+        t:SetTexture("Interface\\Cooldown\\star4")
+        if t.SetBlendMode then t:SetBlendMode("ADD") end
+        t:SetVertexColor(1, .9, .6)
+        t:SetPoint("CENTER")
+        t:SetAlpha(0)
+        local g = t:CreateAnimationGroup()
+        local s = g:CreateAnimation("Scale")
+        if s.SetScaleFrom then s:SetScaleFrom(.4, .4) s:SetScaleTo(1.4, 1.4) elseif s.SetScale then s:SetScale(2.5, 2.5) end
+        s:SetDuration(.45)
+        local a = g:CreateAnimation("Alpha")
+        if a.SetFromAlpha then a:SetFromAlpha(1) a:SetToAlpha(0) elseif a.SetChange then a:SetChange(-1) end
+        a:SetDuration(.45)
+        g:SetScript("OnFinished", function() t:SetAlpha(0) end)
+        t.anim = g
+        b.bling = t
+    end
+    local w = (b:GetWidth() or 50) * 1.6
+    b.bling:SetSize(w, w)
+    b.bling:SetAlpha(1)
+    b.bling.anim:Stop()
+    b.bling.anim:Play()
 end
 function R.NewItem()
     local n = #R.pool + 1
@@ -1756,10 +1799,50 @@ function R.Mark(index)
             local count = math.min(#cfg.pages, R.MAXPAGES)
             R.main.label:SetText(cfg.labels and ((page.name or "") .. " " .. index .. "/" .. count) or "")
             for i, b in ipairs(R.arrows or {}) do
-                local target = cfg.pages[R.StepPage(index, i == 1 and -1 or 1)]
-                b.icon:SetTexture(I(target and target.icon) or QUESTION)
-                b.dim = .65
-                b.icon:SetVertexColor(.65, .65, .65)
+                -- 3.3 : de vrais boutons de page (fond sombre, chevron doré) au lieu de l'icône
+                -- de la page voisine, qu'on prenait pour un sort.
+                b.icon:SetTexture(WHITE)
+                b.dim = .1
+                b.icon:SetVertexColor(.1, .1, .1)
+                if b.arrow then b.arrow:SetTextColor(1, .86, .55) end
+            end
+            pcall(R.Dots, index, count)
+        end
+    end
+end
+
+-- 3.3 : points de page (● ○ ○) sous les flèches : on voit d'un coup d'œil sur quelle page on est.
+function R.Dots(index, count)
+    local a1, a2 = R.arrows and R.arrows[1], R.arrows and R.arrows[2]
+    if not (a1 and a2 and a1:IsShown()) then
+        for _, d in ipairs(R.dots or {}) do d:Hide() end
+        return
+    end
+    R.dots = R.dots or {}
+    local gap = 13
+    for i = 1, math.max(count, #R.dots) do
+        local d = R.dots[i]
+        if not d and i <= count then
+            d = R.main:CreateTexture(nil, "OVERLAY", nil, 7)
+            d:SetTexture(WHITE)
+            local m = R.main:CreateMaskTexture()
+            m:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            m:SetAllPoints(d)
+            d:AddMaskTexture(m)
+            R.dots[i] = d
+        end
+        if d then
+            if i <= count then
+                local on = i == index
+                local empty = R.counts and (R.counts[i] or 0) == 0
+                local size = on and 9 or 6
+                d:SetSize(size, size)
+                if on then d:SetVertexColor(1, .86, .55, 1) else d:SetVertexColor(.85, .85, .9, empty and .2 or .55) end
+                d:ClearAllPoints()
+                d:SetPoint("CENTER", a1, "CENTER", 23 + (i - (count + 1) / 2) * gap, -46)
+                d:Show()
+            else
+                d:Hide()
             end
         end
     end
@@ -2214,8 +2297,13 @@ function R.Layout()
                 local ia = fixed and math.rad(270 - i * 360 / (items + 1)) or math.rad(90 - (i - 1) * 360 / items)
                 x, y = math.cos(ia) * rItem, math.sin(ia) * rItem
             end
+            -- 3.3 : le sort principal (Tir automatique, ou un bouton marqué « gros ») un peu plus grand.
+            if R.opts.fixed and cfg.bigMain ~= false and (item.big or (item.a == "SPELL" and spell ~= nil
+                and (item.spell == 75 or spell == SpellName(75)))) then
+                size = math.floor(size * 1.2 + .5)
+            end
             b:SetParent(frame)
-            b:SetFrameLevel(frame:GetFrameLevel() + 2)
+            b:SetFrameLevel(frame:GetFrameLevel() + (item.big and 3 or 2))
             b:ClearAllPoints()
             b:SetPoint("CENTER", ring, "CENTER", x, y)
             local secureClick = (not spell and not text and not macro) and click or nil
@@ -2301,6 +2389,10 @@ function R.ShowCooldown(cd, spell)
         local active = okInfo and type(info) == "table" and info.isActive
         if Secret(active) then active = nil end
         if active == false then R.ClearCooldown(cd) return end
+        -- Durée lisible (hors combat, ou valeur non secrète) : une longue recharge mérite l'éclat « prêt ».
+        if okInfo and type(info) == "table" and not Secret(info.duration) and type(info.duration) == "number" then
+            cd.stLong = info.duration > 3 or nil
+        end
         local ok, duration = pcall(C_Spell.GetSpellCooldownDuration, spell)
         if ok and duration then cd:SetCooldownFromDurationObject(duration) else R.ClearCooldown(cd) end
         return
@@ -2309,6 +2401,7 @@ function R.ShowCooldown(cd, spell)
     if Secret(start) or Secret(duration) then
         pcall(cd.SetCooldown, cd, start, duration)
     elseif start and duration and duration > 1.5 then
+        cd.stLong = duration > 3 or nil
         cd:SetCooldown(start, duration)
     else
         cd:SetCooldown(0, 0)
@@ -2497,9 +2590,60 @@ function R.Lit(b, on)
         b.shine:SetShown(on)
     end
 end
+-- 3.3 : hors de portée, un anneau rouge autour du bouton ; l'icône reste lisible (juste rosée).
+function R.RangeRing(b, on)
+    if not on then
+        if b.rangeRing then b.rangeRing:Hide() end
+        return
+    end
+    if not b.rangeRing then
+        local t = b:CreateTexture(nil, "BACKGROUND", nil, 0)
+        t:SetTexture(WHITE)
+        t:SetVertexColor(1, .18, .14, .95)
+        t:SetPoint("CENTER")
+        local m = b:CreateMaskTexture()
+        m:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        m:SetAllPoints(t)
+        t:AddMaskTexture(m)
+        b.rangeRing = t
+    end
+    local w = (b:GetWidth() or 50) + 7
+    b.rangeRing:SetSize(w, w)
+    b.rangeRing:Show()
+end
+-- 3.3 : tir automatique (ou tout sort qui se répète) : un halo doré tourne lentement derrière le bouton.
+function R.AutoHalo(b, on)
+    if not on then
+        if b.autoHalo then
+            b.autoHalo.anim:Stop()
+            b.autoHalo:Hide()
+        end
+        return
+    end
+    if not b.autoHalo then
+        local t = b:CreateTexture(nil, "BACKGROUND", nil, -3)
+        t:SetTexture("Interface\\Cooldown\\star4")
+        if t.SetBlendMode then t:SetBlendMode("ADD") end
+        t:SetVertexColor(1, .82, .45, .85)
+        t:SetPoint("CENTER")
+        local g = t:CreateAnimationGroup()
+        g:SetLooping("REPEAT")
+        local r = g:CreateAnimation("Rotation")
+        if r.SetDegrees then r:SetDegrees(-360) end
+        r:SetDuration(3)
+        t.anim = g
+        b.autoHalo = t
+    end
+    local w = (b:GetWidth() or 50) * 1.55
+    b.autoHalo:SetSize(w, w)
+    b.autoHalo:Show()
+    if not b.autoHalo.anim:IsPlaying() then b.autoHalo.anim:Play() end
+end
 function R.Tint(b)
+    R.RangeRing(b, b.outOfRange)
     if b.outOfRange then
-        b.icon:SetVertexColor(1, .25, .25)
+        local d = b.dim or 1
+        b.icon:SetVertexColor(d, d * .72, d * .72)
     else
         local d = b.dim or 1
         b.icon:SetVertexColor(d, d, d)
@@ -2583,9 +2727,18 @@ function R.UpdateButton(b)
         local W = addon.book
         b.dim = ((W and W.petNames and W.petNames[b.spell]) or SpellUsable(b.spell)) and 1 or .4
         R.Tint(b)
+        -- Tir automatique en cours : le halo tourne.
+        local repeating = false
+        local check = (C_Spell and C_Spell.IsAutoRepeatSpell) or IsAutoRepeatSpell
+        if check then
+            local ok, on = pcall(check, b.spell)
+            repeating = ok and not Secret(on) and on and true or false
+        end
+        R.AutoHalo(b, repeating)
         b.hadSpell = true
         return
     end
+    if b.autoHalo then R.AutoHalo(b, false) end
     -- Ordres du familier (attaque, suivre, rester, agressif / défensif / passif) : allumés comme sur sa barre.
     local token = b.item and b.item.a == "TEXT" and R.PET_TOKENS[string.lower(b.item.text or "")]
     if token then
@@ -2596,6 +2749,7 @@ function R.UpdateButton(b)
         b.hadSpell = nil
         R.ClearCooldown(b.cooldown)
         b.dim, b.outOfRange = 1, nil
+        R.RangeRing(b, false)
         b.icon:SetVertexColor(1, 1, 1)
     end
     R.Lit(b, false)

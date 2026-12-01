@@ -532,9 +532,13 @@ local P = {COLS = 9, ROWS = 3, SIZE = 54, GAP = 8, slots = {}, tiles = {}, chips
 addon.composer = P
 local KEEP = {SPELL = true, FLYOUT = true, ITEM = true, MACRO = true, PETBAR = true}
 
+local function Ic(icon)
+    if type(icon) == "string" and not icon:find("\\") then return "Interface\\Icons\\" .. icon end
+    return icon
+end
 local function IconOf(item)
     if not item then return end
-    if item.icon then return item.icon end
+    if item.icon then return Ic(item.icon) end
     if item.a == "SPELL" and item.spell then
         if C_Spell and C_Spell.GetSpellTexture then return C_Spell.GetSpellTexture(item.spell) end
         if GetSpellTexture then return GetSpellTexture(item.spell) end
@@ -563,6 +567,13 @@ function P.Categories()
     local S = addon.spells
     local list = {}
     if not (S and S.opts and S.opts.categoryNames and S.opts.choices) then return list end
+    -- Récents : les derniers sorts appris (chez le maître, en montant de niveau).
+    local recent = {}
+    for _, id in ipairs(DB().recentSpells or {}) do
+        local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)) or (GetSpellInfo and GetSpellInfo(id))
+        if name then recent[#recent + 1] = {a = "SPELL", spell = id, label = name} end
+    end
+    if #recent > 0 then list[#list + 1] = {name = "Récents", items = recent} end
     local okNames, names = pcall(S.opts.categoryNames)
     for i, name in ipairs(okNames and names or {}) do
         local okList, raw = pcall(S.opts.choices, i)
@@ -655,14 +666,43 @@ function P.Build()
         P.slots[i] = s
     end
     local y = -70 - P.SIZE - 24
-    f.before = G.Pill(f, 70, 30, "<", function() P.Move(-1) end)
+    f.before = G.Pill(f, 56, 30, "<", function() P.Move(-1) end)
     f.before:SetPoint("TOPLEFT", 16, y)
-    f.after = G.Pill(f, 70, 30, ">", function() P.Move(1) end)
+    f.after = G.Pill(f, 56, 30, ">", function() P.Move(1) end)
     f.after:SetPoint("LEFT", f.before, "RIGHT", 6, 0)
-    f.remove = G.Pill(f, 120, 30, "Retirer", function() P.Remove() end, "Interface\\Icons\\Spell_Shadow_SacrificialShield")
+    f.remove = G.Pill(f, 110, 30, "Retirer", function() P.Remove() end, "Interface\\Icons\\Spell_Shadow_SacrificialShield")
     f.remove:SetPoint("LEFT", f.after, "RIGHT", 6, 0)
+    -- 3.3 : renommer le bouton choisi, ou lui donner l'icône d'un sort de la grille.
+    f.rename = G.Pill(f, 120, 30, "Renommer", function() P.Rename() end, "Interface\\Icons\\INV_Misc_Note_05")
+    f.rename:SetPoint("LEFT", f.remove, "RIGHT", 6, 0)
+    f.iconB = G.Pill(f, 130, 30, "Icône", function()
+        P.iconMode = not P.iconMode
+        P.Refresh()
+    end, "Interface\\Icons\\INV_Misc_Gem_Variety_02")
+    f.iconB:SetPoint("LEFT", f.rename, "RIGHT", 6, 0)
     f.count = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.count:SetPoint("LEFT", f.remove, "RIGHT", 14, 0)
+    f.count:SetPoint("LEFT", f.iconB, "RIGHT", 12, 0)
+    -- Zone de saisie du nom (dans le bandeau).
+    local box = CreateFrame("EditBox", nil, head, "InputBoxTemplate")
+    box:SetSize(230, 26)
+    box:SetPoint("RIGHT", close, "LEFT", -12, 0)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(24)
+    box:Hide()
+    box:SetScript("OnEnterPressed", function(self)
+        local Q = addon.barre
+        local it = P.sel and Q.Config().items[P.sel]
+        if it then
+            local text = strtrim and strtrim(self:GetText() or "") or (self:GetText() or "")
+            it.label = text ~= "" and text or nil
+            if not InCombatLockdown() then Q.Layout() end
+        end
+        self:ClearFocus()
+        self:Hide()
+        P.Refresh()
+    end)
+    box:SetScript("OnEscapePressed", function(self) self:ClearFocus() self:Hide() end)
+    f.nameBox = box
     P.chipsY = y - 44
     local line = f:CreateTexture(nil, "ARTWORK")
     line:SetColorTexture(TC("section"))
@@ -731,9 +771,19 @@ function P.Refresh()
     f.before:SetEnabled(chosen ~= nil and P.sel > 1)
     f.after:SetEnabled(chosen ~= nil and items[P.sel + 1] ~= nil)
     f.remove:SetEnabled(chosen ~= nil)
+    f.rename:SetEnabled(chosen ~= nil)
+    f.iconB:SetEnabled(chosen ~= nil)
+    if not chosen then P.iconMode = nil end
+    f.iconB:Paint(P.iconMode and true or false)
     f.count:SetText(#items .. " / " .. Q.MAX)
-    f.hint:SetText(chosen and ("Touche un sort pour remplacer « " .. (chosen.label or "?") .. " », ou déplace-le.")
-        or "Touche un sort pour l'ajouter à ta barre. Touche un bouton de ta barre pour le déplacer ou le retirer.")
+    local name = chosen and (chosen.label or select(1, addon.barre.Look(chosen))) or nil
+    if P.iconMode then
+        f.hint:SetText("Touche une icône en dessous pour « " .. (name or "?") .. " ».")
+    elseif chosen then
+        f.hint:SetText("« " .. (name or "?") .. " » : touche un sort pour le remplacer.")
+    else
+        f.hint:SetText("Touche un sort pour l'ajouter. Touche ta barre pour la ranger.")
+    end
     -- Onglets et grille.
     P.cats = P.Categories()
     if P.cat > #P.cats then P.cat = 1 end
@@ -762,7 +812,9 @@ function P.Refresh()
             t:Hide()
         end
     end
-    local bottom = gridY - P.ROWS * (P.SIZE + P.GAP + 16)
+    -- Juste la hauteur qu'il faut : peu de sorts, petite fenêtre.
+    local rows = math.max(1, math.min(P.ROWS, math.ceil(#list / P.COLS)))
+    local bottom = gridY - rows * (P.SIZE + P.GAP + 16)
     f.prev:ClearAllPoints()
     f.prev:SetPoint("TOPLEFT", 16, bottom - 4)
     f.pageText:ClearAllPoints()
@@ -783,11 +835,30 @@ function P.Pick(i)
     P.Refresh()
 end
 
+function P.Rename()
+    local Q = addon.barre
+    local it = P.sel and Q.Config().items[P.sel]
+    if not it or not P.frame then return end
+    local box = P.frame.nameBox
+    box:SetText(it.label or select(1, Q.Look(it)) or "")
+    box:Show()
+    box:SetFocus()
+    box:HighlightText()
+end
+
 function P.Choose(item)
     if not item then return end
     if InCombatLockdown() then Say("la barre se compose hors combat.") return end
     local Q = addon.barre
     local items = Q.Config().items
+    -- Mode icône : la case choisie prend l'icône touchée.
+    if P.iconMode and P.sel and items[P.sel] then
+        items[P.sel].icon = IconOf(item)
+        P.iconMode = nil
+        Q.Layout()
+        P.Refresh()
+        return
+    end
     -- Déjà dans la barre : on le choisit plutôt (pour le déplacer ou le retirer).
     for i, old in ipairs(items) do
         if Same(old, item) then
@@ -889,7 +960,20 @@ end
 
 local hooked = CreateFrame("Frame")
 hooked:RegisterEvent("PLAYER_LOGIN")
-hooked:SetScript("OnEvent", function()
+pcall(hooked.RegisterEvent, hooked, "LEARNED_SPELL_IN_TAB")
+pcall(hooked.RegisterEvent, hooked, "LEARNED_SPELL_IN_SKILL_LINE")
+hooked:SetScript("OnEvent", function(_, event, id)
+    if event ~= "PLAYER_LOGIN" then
+        -- Un sort appris : en tête de l'onglet « Récents » (12 au plus, pas les passifs).
+        if type(id) ~= "number" then return end
+        if IsPassiveSpell and select(2, pcall(IsPassiveSpell, id)) == true then return end
+        local list = DB().recentSpells or {}
+        for i = #list, 1, -1 do if list[i] == id then table.remove(list, i) end end
+        table.insert(list, 1, id)
+        while #list > 12 do table.remove(list) end
+        DB().recentSpells = list
+        return
+    end
     local Q = addon.barre
     if Q and Q.Layout then
         hooksecurefunc(Q, "Layout", function() C_Timer.After(0, function() pcall(P.PlacePlus) end) end)
