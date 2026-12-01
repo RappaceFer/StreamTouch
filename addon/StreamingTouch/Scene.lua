@@ -20,12 +20,17 @@ local function DB()
 end
 
 Sc.DEFAULT = {on = true, delay = 3, chat = true, guide = true, quests = true, minimap = false,
-    meterPeace = true, vignette = true, procs = true, bags = false, under = true, keepStep = true, recap = true}
+    meterPeace = true, vignette = true, procs = true, bags = false, under = true, keepStep = true, recap = true, wave = true}
 
 function Sc.Config()
     local db = DB()
     if type(db.scene) ~= "table" then db.scene = {} end
     -- 3.0.1 : les fenêtres du jeu passent au-dessus de l'arc ; le décalage des sacs devient facultatif.
+    -- 3.5 : plus de grand voile rouge sur tout l'écran en combat (trop fort) ; l'onde reste.
+    if not db.scene.v35 then
+        db.scene.v35 = true
+        db.scene.vignette = false
+    end
     if not db.scene.v301 then
         db.scene.v301 = true
         db.scene.bags = false
@@ -293,8 +298,8 @@ local function Num(f, ...)
     local ok, v = pcall(f, ...)
     if ok and type(v) == "number" and not Secret(v) then return v end
 end
-function Sc.Wave(r, g, b)
-    if not Sc.Config().vignette then return end
+function Sc.Wave(r, g, b, strength)
+    if not Sc.Config().wave then return end
     if not Sc.wave then
         local f = CreateFrame("Frame", nil, UIParent)
         f:SetFrameStrata("BACKGROUND")
@@ -310,7 +315,7 @@ function Sc.Wave(r, g, b)
         s:SetDuration(.6)
         if s.SetSmoothing then s:SetSmoothing("OUT") end
         local a = grp:CreateAnimation("Alpha")
-        if a.SetFromAlpha then a:SetFromAlpha(.9) a:SetToAlpha(0) elseif a.SetChange then a:SetChange(-1) end
+        if a.SetFromAlpha then a:SetFromAlpha(1) a:SetToAlpha(0) elseif a.SetChange then a:SetChange(-1) end
         a:SetDuration(.6)
         grp:SetScript("OnFinished", function() f:Hide() end)
         f.tex, f.anim = t, grp
@@ -331,7 +336,7 @@ function Sc.Wave(r, g, b)
     w:SetSize(size, size)
     w:ClearAllPoints()
     w:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
-    w.tex:SetVertexColor(r, g, b)
+    w.tex:SetVertexColor(r, g, b, strength or .6)
     w:Show()
     w.anim:Stop()
     w.anim:Play()
@@ -341,7 +346,7 @@ function Sc.FightStart()
     local level = Num(UnitLevel, "player")
     Sc.stats = {at = GetTime(), xp = Num(UnitXP, "player"), max = Num(UnitXPMax, "player"), level = level,
         money = GetMoney and GetMoney() or 0, items = 0}
-    Sc.Wave(1, .25, .15)
+    Sc.Wave(1, .3, .2, .4)
 end
 
 -- Expérience gagnée depuis le début du combat (même avec un niveau gagné entre-temps).
@@ -359,7 +364,7 @@ function Sc.FightEnd()
     if not st then return end
     st.length = GetTime() - st.at
     st.shownUntil = GetTime() + 7
-    Sc.Wave(1, .82, .4)
+    Sc.Wave(1, .82, .4, .7)
     if Sc.Config().recap and st.length >= 2 then
         Sc.recapStats = st
         C_Timer.After(.4, function() pcall(Sc.ShowRecap) end)
@@ -761,7 +766,7 @@ function Sc.BuildSettings(page, G)
     Toggle("quests", "Suivi des quêtes", 478, -114, 190, "Interface\\Icons\\INV_Misc_Note_01")
 
     Section(s, "Effets", 0, -160, 668)
-    Toggle("vignette", "Halo, onde", 0, -182, 120, "Interface\\Icons\\Spell_Fire_SealOfFire")
+    Toggle("wave", "Onde", 0, -182, 120, "Interface\\Icons\\Spell_Fire_SealOfFire")
     Toggle("recap", "Bilan", 126, -182, 100, "Interface\\Icons\\INV_Misc_Coin_01")
     Toggle("procs", "Alertes", 232, -182, 110, "Interface\\Icons\\Spell_Holy_SurgeOfLight")
     Toggle("meterPeace", "Dégâts en combat", 348, -182, 168, "Interface\\Icons\\Ability_Warrior_BattleShout")

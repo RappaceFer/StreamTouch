@@ -880,55 +880,83 @@ function R.HoldIcon(hold)
     end
     return I(hold.icon) or I("INV_Misc_Note_01")
 end
--- Un petit rond doré en haut à droite du bouton montre ce que lance le maintien.
+-- 3.5 : la médaille du second sort (ce que lance le maintien), en haut à droite du bouton.
+-- Assez grande pour se lire, sur son propre calque (au-dessus de la recharge du sort principal),
+-- avec sa recharge à elle : voile qui tourne et secondes au milieu.
 function R.HoldBadge(b, hold, size)
     if not hold then
-        if b.holdBadge then
-            b.holdBadge:Hide()
-            b.holdRim:Hide()
-            if b.holdOut then b.holdOut:Hide() end
-        end
+        if b.holdFrame then b.holdFrame:Hide() end
+        b.holdSpell, b.holdItem = nil, nil
         return
     end
-    if not b.holdBadge then
-        b.holdRim = b:CreateTexture(nil, "OVERLAY", nil, 5)
-        b.holdRim:SetTexture(WHITE)
-        b.holdRim:SetVertexColor(1, .82, .32, 1)
-        b.holdBadge = b:CreateTexture(nil, "OVERLAY", nil, 6)
-        for _, tex in ipairs({b.holdRim, b.holdBadge}) do
-            local mask = b:CreateMaskTexture()
-            mask:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-            mask:SetAllPoints(tex)
-            tex:AddMaskTexture(mask)
+    if not b.holdFrame then
+        local f = CreateFrame("Frame", nil, b)
+        f:SetFrameLevel(b:GetFrameLevel() + 6)
+        f:EnableMouse(false)
+        local function disc(layer, sub)
+            local t = f:CreateTexture(nil, layer, nil, sub)
+            t:SetTexture(WHITE)
+            local m = f:CreateMaskTexture()
+            m:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            m:SetAllPoints(t)
+            t:AddMaskTexture(m)
+            t:SetPoint("CENTER")
+            return t
         end
+        f.out = disc("BACKGROUND", 0)
+        f.out:SetVertexColor(0, 0, 0, .85)
+        f.rim = disc("BORDER", 0)
+        f.rim:SetVertexColor(1, .86, .5, 1)
+        f.icon = disc("ARTWORK", 0)
+        f.icon:SetTexCoord(.1, .9, .1, .9)
+        f.cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
+        f.cd:SetAllPoints(f.icon)
+        if f.cd.SetUseCircularEdge then f.cd:SetUseCircularEdge(true) end
+        if f.cd.SetSwipeTexture then f.cd:SetSwipeTexture(CIRCLE) end
+        if f.cd.SetDrawEdge then f.cd:SetDrawEdge(false) end
+        if f.cd.SetHideCountdownNumbers then f.cd:SetHideCountdownNumbers(false) end
+        if not R.holdFont and CreateFont then
+            R.holdFont = CreateFont("StreamingTouchHoldFont")
+            R.holdFont:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 14, "THICKOUTLINE")
+            R.holdFont:SetTextColor(1, .95, .8)
+        end
+        if R.holdFont and f.cd.SetCountdownFont then pcall(f.cd.SetCountdownFont, f.cd, "StreamingTouchHoldFont") end
+        b.holdFrame = f
+        -- Anciennes textures (2.x) : rangées pour de bon.
+        if b.holdBadge then b.holdBadge:Hide() b.holdRim:Hide() end
+        if b.holdOut then b.holdOut:Hide() end
     end
-    -- 3.4 : second sort bien lisible mais propre : une médaille nette (contour sombre, liseré doré, icône pleine).
-    if not b.holdOut then
-        b.holdOut = b:CreateTexture(nil, "OVERLAY", nil, 4)
-        b.holdOut:SetTexture(WHITE)
-        b.holdOut:SetVertexColor(0, 0, 0, .85)
-        local mask = b:CreateMaskTexture()
-        mask:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        mask:SetAllPoints(b.holdOut)
-        b.holdOut:AddMaskTexture(mask)
+    local f = b.holdFrame
+    local side = math.max(20, (size or 50) * .48)
+    f:SetSize(side + 7, side + 7)
+    f:ClearAllPoints()
+    f:SetPoint("CENTER", b, "TOPRIGHT", -side * .22, -side * .22)
+    f.out:SetSize(side + 7, side + 7)
+    f.rim:SetSize(side + 3, side + 3)
+    f.icon:SetSize(side, side)
+    f.icon:SetTexture(R.HoldIcon(hold))
+    f:Show()
+    -- Pour sa recharge : le nom du sort ou l'objet.
+    b.holdSpell = hold.a == "SPELL" and (SpellName(hold.spell) or hold.name) or nil
+    b.holdItem = hold.a == "ITEM" and hold.item or nil
+    -- L'infobulle du maintien se cale sur la médaille.
+    b.holdBadge = f.icon
+end
+function R.HoldCooldown(b)
+    local f = b.holdFrame
+    if not f or not f:IsShown() then return end
+    if b.holdSpell then
+        R.ShowCooldown(f.cd, b.holdSpell)
+    elseif b.holdItem then
+        local cooldown = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
+        local ok, s, d = false, nil, nil
+        if cooldown then ok, s, d = pcall(cooldown, b.holdItem) end
+        if ok and Secret(s) then pcall(f.cd.SetCooldown, f.cd, s, d)
+        elseif ok and s and d and d > 1.5 then f.cd:SetCooldown(s, d)
+        else f.cd:SetCooldown(0, 0) end
+    else
+        f.cd:SetCooldown(0, 0)
     end
-    local side = math.max(15, (size or 50) * .36)
-    b.holdRim:SetSize(side + 3, side + 3)
-    b.holdRim:SetVertexColor(1, .86, .5, 1)
-    b.holdRim:ClearAllPoints()
-    b.holdRim:SetPoint("CENTER", b, "TOPRIGHT", -side * .3, -side * .3)
-    b.holdOut:SetSize(side + 7, side + 7)
-    b.holdOut:ClearAllPoints()
-    b.holdOut:SetPoint("CENTER", b.holdRim, "CENTER")
-    b.holdOut:Show()
-    b.holdBadge:SetAlpha(1)
-    b.holdBadge:SetSize(side, side)
-    b.holdBadge:ClearAllPoints()
-    b.holdBadge:SetPoint("CENTER", b.holdRim, "CENTER")
-    b.holdBadge:SetTexture(R.HoldIcon(hold))
-    b.holdBadge:SetTexCoord(.1, .9, .1, .9)
-    b.holdRim:Show()
-    b.holdBadge:Show()
 end
 
 -- Habillage commun : halo, bord coloré, icône pleine, nom dessous. Rond ou carré.
@@ -2775,7 +2803,10 @@ function R.UpdateSpells()
     R.petTokens, R.petSpells = R.PetState()
     for i = 1, R.used or 0 do
         local b = R.pool[i]
-        if b then pcall(R.UpdateButton, b) end
+        if b then
+            pcall(R.UpdateButton, b)
+            if b.holdFrame then pcall(R.HoldCooldown, b) end
+        end
     end
     for _, pop in ipairs(R.flyPool or {}) do
         for _, btn in ipairs(pop.buttons) do
