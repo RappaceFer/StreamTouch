@@ -687,8 +687,10 @@ function Sc.Ammo()
         local ok, n = pcall(GetInventoryItemCount, "player", slot)
         if ok and type(n) == "number" and not Secret(n) and n > 0 then count = n end
     end
+    local found = false
     EachButton(function(b)
         local mine = shot and b.spell == shot and count
+        if mine then found = true end
         if mine then
             if not b.stAmmo then
                 b.stAmmo = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
@@ -704,6 +706,50 @@ function Sc.Ammo()
             b.stAmmo:Hide()
         end
     end)
+    -- Tir automatique n'est ni sur l'arc ni sur la barre : une petite pastille « flèches » à gauche de Divers.
+    local badge = Sc.ammoBadge
+    if count and not found then
+        if not badge then
+            badge = CreateFrame("Frame", nil, UIParent)
+            badge:SetFrameStrata("LOW")
+            badge:SetSize(96, 30)
+            badge:EnableMouse(false)
+            local back = badge:CreateTexture(nil, "BACKGROUND")
+            back:SetTexture("Interface\\Buttons\\WHITE8X8")
+            back:SetAllPoints()
+            back:SetVertexColor(.035, .04, .07, .85)
+            badge.icon = badge:CreateTexture(nil, "ARTWORK")
+            badge.icon:SetSize(24, 24)
+            badge.icon:SetPoint("LEFT", 4, 0)
+            badge.icon:SetTexCoord(.08, .92, .08, .92)
+            badge.text = badge:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+            badge.text:SetPoint("LEFT", badge.icon, "RIGHT", 6, 0)
+            if STANDARD_TEXT_FONT then pcall(badge.text.SetFont, badge.text, STANDARD_TEXT_FONT, 15, "OUTLINE") end
+            Sc.ammoBadge = badge
+        end
+        local slot = 0
+        if GetInventorySlotInfo then
+            local okSlot, s = pcall(GetInventorySlotInfo, "AmmoSlot")
+            if okSlot and type(s) == "number" then slot = s end
+        end
+        local tex = GetInventoryItemTexture and GetInventoryItemTexture("player", slot)
+        badge.icon:SetTexture(tex or "Interface\\Icons\\INV_Ammo_Arrow_02")
+        badge.text:SetText(count)
+        if count < 50 then badge.text:SetTextColor(1, .3, .25)
+        elseif count < 200 then badge.text:SetTextColor(1, .65, .2)
+        else badge.text:SetTextColor(.95, .95, .9) end
+        badge:SetWidth(40 + (badge.text:GetStringWidth() or 30))
+        badge:ClearAllPoints()
+        local Q = addon.barre
+        if Q and Q.handle and Q.handle:IsVisible() then
+            badge:SetPoint("RIGHT", Q.handle, "LEFT", -10, 0)
+        else
+            badge:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -260, UIParent:GetHeight() * .55)
+        end
+        badge:Show()
+    elseif badge then
+        badge:Hide()
+    end
 end
 
 -- 4. Session : XP gagnée depuis la connexion, XP par heure, temps avant le niveau suivant.
