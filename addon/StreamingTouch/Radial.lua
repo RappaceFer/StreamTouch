@@ -2190,6 +2190,8 @@ function R.Layout()
             if last then rItem = math.max(rItem, last.r) end
         end
         outer = rItem + itemSize / 2 + 8 + labelRoom
+        -- 3.7 : la forme de l'arc, pour la barre Divers « Suit l'arc ».
+        R.arcGeom = {r = rItem, from = rings.from, to = rings.to, item = itemSize, label = labelRoom}
     elseif fixed then
         local most = 1
         for p = 1, count do most = math.max(most, #visible[p]) end
@@ -2254,6 +2256,7 @@ function R.Layout()
         -- L'ancre est la place du gros bouton ; à droite, rien au-delà de 70°.
         R.extent = nil
     elseif arc then
+        R.arcGeom = nil
         R.extent = {top = outer, bottom = below, side = outer, lift = outer / 2}
     elseif fixed then
         R.extent = {top = rItem + outer, bottom = math.max(below, outer - rItem), side = outer, lift = rItem}
@@ -2840,6 +2843,7 @@ end
 
 function R.Apply()
     if InCombatLockdown() then R.pending = true else R.Layout() end
+    if R.opts.fixed and addon.barre and addon.barre.Follows and addon.barre.Follows() then pcall(addon.barre.Layout) end
     R.RefreshEditor()
 end
 
@@ -4276,7 +4280,7 @@ addon.spells = NewRing({db = "spellRing", off = "spellRingOff", suffix = "Spells
 do
 local Q = {MAX = 8, buttons = {}, pops = {}, SIZE = 44, GAP = 6, HANDLE = 30}
 addon.barre = Q
-Q.SHAPES = {{"ligne", "Ligne"}, {"arc", "Arc"}, {"eventail", "Éventail"}}
+Q.SHAPES = {{"suivre", "Suit l'arc"}, {"ligne", "Ligne"}, {"arc", "Arc"}, {"eventail", "Éventail"}}
 Q.HANDLE_ICON = "Interface\\Icons\\INV_Misc_Gem_Variety_01"
 Q.PET_ICON = "Ability_Hunter_BeastCall"
 Q.LIST_ICON = "INV_Misc_Bag_08"
@@ -4332,8 +4336,13 @@ function Q.Config()
     StreamingTouchDB = StreamingTouchDB or {}
     local c = StreamingTouchDB.barre
     if type(c) ~= "table" then
-        c = {open = true, shape = "ligne", dir = -1, scale = 1, items = {}}
+        c = {open = true, shape = "suivre", dir = -1, scale = 1, items = {}}
         StreamingTouchDB.barre = c
+    end
+    -- 3.7 : la barre suit l'arc de sorts (une seconde rangée, au-dessus, qui épouse sa courbe).
+    if not c.suivreV1 then
+        c.suivreV1 = true
+        c.shape = "suivre"
     end
     if type(c.items) ~= "table" then c.items = {} end
     return c
@@ -4622,6 +4631,29 @@ function Q.Place(shape, dir, i, n, size, gap)
     return x, 0
 end
 
+-- « Suit l'arc » : possible seulement quand l'arc de sorts est autour du joystick.
+function Q.Follows()
+    local c = Q.Config()
+    local S = addon.spells
+    return c.shape == "suivre" and S and S.arcGeom and S.main and S.main:IsShown() and true or false
+end
+-- Place du i-ème bouton sur l'arc extérieur, en points de la barre (par rapport au centre de l'arc).
+function Q.FollowPlace(i, n, size, gap)
+    local S = addon.spells
+    local g = S.arcGeom
+    local ringScale = S.main:GetScale() or 1
+    local myScale = Q.frame:GetScale() or 1
+    -- Rayon dans les unités de l'arc, puis converti dans les nôtres.
+    local rArc = g.r + g.item / 2 + 10 + (g.label or 0)
+    local r = rArc * ringScale / myScale + size / 2 + 4
+    local from, to = g.from, g.to
+    local span = to - from
+    local pitch = math.deg((size + gap + 6) / r) * (span < 0 and -1 or 1)
+    if math.abs(pitch * math.max(1, n - 1)) > math.abs(span) and n > 1 then pitch = span / (n - 1) end
+    local a = math.rad(from + (i - 1) * pitch)
+    return math.cos(a) * r, math.sin(a) * r
+end
+
 function Q.PlacePos()
     local f = Q.frame
     if not f or InCombatLockdown() then return end
@@ -4663,9 +4695,15 @@ function Q.Layout()
             label, icon = Q.Look(item)
             text, macro, spell, petSlot = nil, nil, nil, nil
         end
-        local x, y = Q.Place(c.shape, dir, i, n, size, gap)
         b:ClearAllPoints()
-        b:SetPoint("CENTER", f, "CENTER", x, y)
+        if Q.Follows() then
+            local x, y = Q.FollowPlace(i, n, size, gap)
+            -- Décalage en points de la barre (le bouton a l'échelle de la barre) : x, y tels quels.
+            b:SetPoint("CENTER", addon.spells.main, "CENTER", x, y)
+        else
+            local x, y = Q.Place(c.shape == "suivre" and "arc" or c.shape, dir, i, n, size, gap)
+            b:SetPoint("CENTER", f, "CENTER", x, y)
+        end
         b:SetAttribute("type", petSlot and "pet" or spell and "spell" or (text or macro) and "macro" or nil)
         b:SetAttribute("action", petSlot)
         b:SetAttribute("spell", (not petSlot) and spell or nil)
@@ -5105,8 +5143,8 @@ function Q.BuildSettings(s, G)
     Section(s, "Forme", 0, -84, 290)
     s.shapes = {}
     for i, sh in ipairs(Q.SHAPES) do
-        local b = Pill(s, 92, 28, sh[2], function() Q.Set("shape", sh[1]) end)
-        b:SetPoint("TOPLEFT", (i - 1) * 98, -106)
+        local b = Pill(s, 70, 28, sh[2], function() Q.Set("shape", sh[1]) end)
+        b:SetPoint("TOPLEFT", (i - 1) * 74, -106)
         s.shapes[i] = b
     end
     Section(s, "Sens", 310, -84, 290)

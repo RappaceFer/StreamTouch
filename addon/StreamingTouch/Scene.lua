@@ -1017,7 +1017,17 @@ Sc.events:SetScript("OnEvent", function(_, event, arg)
         pcall(Sc.HookBags)
         -- L'arc se refait : les halos suivent les nouveaux boutons.
         if addon.spells and addon.spells.Layout then
-            hooksecurefunc(addon.spells, "Layout", function() pcall(Sc.Glows) pcall(Sc.Layers) end)
+            hooksecurefunc(addon.spells, "Layout", function()
+                pcall(Sc.Glows)
+                pcall(Sc.Layers)
+                -- 3.7 : la barre Divers qui suit l'arc se recale à chaque changement de l'arc.
+                local Q = addon.barre
+                if Q and Q.Follows and Q.Follows() and not InCombatLockdown() and not Sc.followBusy then
+                    Sc.followBusy = true
+                    pcall(Q.Layout)
+                    Sc.followBusy = nil
+                end
+            end)
         end
         if addon.barre and addon.barre.Layout then
             hooksecurefunc(addon.barre, "Layout", function() pcall(Sc.Layers) end)
