@@ -44,7 +44,7 @@ ST.THEMES = {
         veil = .45,                         -- voile sombre derrière le menu rond
         rimSoft = .55,                      -- part de blanc mêlée à la couleur du bord des boutons
         rimThin = 24,                       -- bord = taille / rimThin
-        shadow = .5,                        -- ombre douce sous les boutons
+        shadow = .16,                       -- ombre très légère sous les boutons
         gloss = .14,                        -- reflet en haut de l'icône
     },
     classique = {

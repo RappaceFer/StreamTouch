@@ -1016,7 +1016,7 @@ function R.Paint(b, size, icon, color, shape, label)
     local edge = c[3] and math.max(2, math.floor(size / (th.rimThin or 16))) or 0
     b:SetSize(size, size)
     if b.shadow then
-        b.shadow:SetSize(size + 8, size + 8)
+        b.shadow:SetSize(size + 4, size + 4)
         b.shadow:SetVertexColor(0, 0, 0, th.shadow or 0)
         local a = th.gloss or 0
         b.gloss:SetSize(size - edge * 2, size - edge * 2)
@@ -5839,7 +5839,12 @@ function G.Build()
     for i, t in ipairs(tabs) do
         local b = Pill(p, tabW, 38, t[1], function() G.Open(i) end, t[2])
         -- Beaucoup d'onglets (3.0 : Ambiance en plus) : texte plus petit pour qu'il tienne.
-        if tabW < 104 and GameFontHighlightSmall then b.text:SetFontObject(GameFontHighlightSmall) end
+        if tabW < 104 then
+            if GameFontHighlightSmall then b.text:SetFontObject(GameFontHighlightSmall) end
+            if b.icon then b.icon:Hide() end
+            b.text:ClearAllPoints()
+            b.text:SetPoint("CENTER")
+        end
         local shown = i == 1 and 0 or i - 2
         b:SetPoint("TOPLEFT", 16 + shown * (tabW + 6), -72)
         b:SetShown(i ~= 2)
