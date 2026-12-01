@@ -4881,6 +4881,12 @@ function Q.BuildSettings(s, G)
     s.back = Pill(s, 110, 30, "Remettre", function() Q.Set("pos", nil) end)
     s.back:SetPoint("LEFT", s.move, "RIGHT", 8, 0)
     Section(s, "Les boutons de la barre (" .. Q.MAX .. " au plus)", 0, -210, 600)
+    -- 3.2 : composer la barre au doigt (Sac.lua), sans glisser depuis le grimoire.
+    s.compose = Pill(s, 200, 28, "Composer au doigt", function()
+        if G.panel then G.panel:Hide() end
+        if addon.composer then addon.composer.Open() end
+    end, "Interface\\Icons\\INV_Misc_Gem_Variety_01")
+    s.compose:SetPoint("TOPLEFT", 460, -204)
     s.tiles = {}
     for i = 1, Q.MAX do
         local t = Tile(s, 40, function() Q.Drop(i) end, function()

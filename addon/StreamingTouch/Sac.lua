@@ -520,3 +520,382 @@ K.events:SetScript("OnEvent", function(_, event)
         K.Refresh()
     end
 end)
+
+-- ===================================================================================================
+-- Composer la barre « Divers » au doigt (3.2). Plus besoin de glisser depuis le grimoire :
+--   en haut, ta barre (8 cases) : touche un bouton pour le choisir, puis « ◀ », « ▶ » ou « Retirer » ;
+--   en dessous, tes sorts par onglet du grimoire, tes macros et tes objets : touche-en un pour l'ajouter
+--   (ou pour remplacer le bouton choisi). Un bouton « + » au bout de la barre ouverte ouvre cette fenêtre.
+--   Aussi : /stdivers, ou /stouch, onglet Barre, « Composer au doigt ». Hors combat.
+-- ===================================================================================================
+local P = {COLS = 9, ROWS = 3, SIZE = 54, GAP = 8, slots = {}, tiles = {}, chips = {}, cat = 1, page = 1}
+addon.composer = P
+local KEEP = {SPELL = true, FLYOUT = true, ITEM = true, MACRO = true, PETBAR = true}
+
+local function IconOf(item)
+    if not item then return end
+    if item.icon then return item.icon end
+    if item.a == "SPELL" and item.spell then
+        if C_Spell and C_Spell.GetSpellTexture then return C_Spell.GetSpellTexture(item.spell) end
+        if GetSpellTexture then return GetSpellTexture(item.spell) end
+    elseif item.a == "ITEM" and item.item then
+        if C_Item and C_Item.GetItemIconByID then return C_Item.GetItemIconByID(item.item) end
+        if GetItemIcon then return GetItemIcon(item.item) end
+    elseif item.a == "MACRO" and item.macro then
+        local _, icon = GetMacroInfo(item.macro)
+        return icon
+    elseif item.a == "PETBAR" then
+        return "Interface\\Icons\\Ability_Hunter_BeastCall"
+    end
+    return "Interface\\Icons\\INV_Misc_QuestionMark"
+end
+local function Same(a, b)
+    if not a or not b or a.a ~= b.a then return false end
+    if a.a == "SPELL" then return a.spell == b.spell or (a.label ~= nil and a.label == b.label) end
+    if a.a == "ITEM" then return a.item == b.item end
+    if a.a == "MACRO" then return a.macro == b.macro end
+    if a.a == "FLYOUT" then return a.flyout == b.flyout end
+    return a.a == "PETBAR"
+end
+
+-- Les onglets : ceux de l'éditeur de l'arc (grimoire, familier, macros et sacs), sans ce que la barre ne prend pas.
+function P.Categories()
+    local S = addon.spells
+    local list = {}
+    if not (S and S.opts and S.opts.categoryNames and S.opts.choices) then return list end
+    local okNames, names = pcall(S.opts.categoryNames)
+    for i, name in ipairs(okNames and names or {}) do
+        local okList, raw = pcall(S.opts.choices, i)
+        local items = {}
+        if name == "Mon familier" then items[1] = {a = "PETBAR", label = "Barre du familier", icon = "Interface\\Icons\\Ability_Hunter_BeastCall"} end
+        for _, it in ipairs(okList and raw or {}) do
+            if KEEP[it.a] then items[#items + 1] = it end
+        end
+        if #items > 0 then list[#list + 1] = {name = name, items = items} end
+    end
+    return list
+end
+
+local function Tile(parent, size, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(size, size)
+    b.back = RoundBox(b, "BACKGROUND", 0, 10, 0)
+    b.back:SetColor(.12, .13, .19, .95)
+    b.edge = RoundBox(b, "BACKGROUND", 1, 10, 0)
+    b.edge:SetColor(0, 0, 0, 0)
+    b.inner = RoundBox(b, "BACKGROUND", 2, 8.5, 2)
+    b.inner:SetColor(.06, .065, .1, 1)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetPoint("TOPLEFT", 4, -4)
+    b.icon:SetPoint("BOTTOMRIGHT", -4, 4)
+    b.icon:SetTexCoord(.08, .92, .08, .92)
+    b.check = b:CreateTexture(nil, "OVERLAY")
+    b.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    b.check:SetSize(24, 24)
+    b.check:SetPoint("TOPRIGHT", 4, 4)
+    b.check:Hide()
+    b.label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.label:SetPoint("TOP", b, "BOTTOM", 0, -2)
+    b.label:SetWidth(size + 8)
+    b.label:SetWordWrap(false)
+    b:SetScript("OnClick", onClick)
+    b:SetScript("OnMouseDown", function(self) self.icon:SetVertexColor(.6, .6, .6) end)
+    b:SetScript("OnMouseUp", function(self) self.icon:SetVertexColor(self.dim or 1, self.dim or 1, self.dim or 1) end)
+    b:SetScript("OnEnter", function(self)
+        if not self.item then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        local it = self.item
+        if it.a == "SPELL" and it.spell and GameTooltip.SetSpellByID then pcall(GameTooltip.SetSpellByID, GameTooltip, it.spell)
+        elseif it.a == "ITEM" and it.item and GameTooltip.SetItemByID then pcall(GameTooltip.SetItemByID, GameTooltip, it.item)
+        else GameTooltip:SetText(it.label or "?") end
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return b
+end
+
+function P.Build()
+    if P.frame then return end
+    local G = addon.settings
+    local cols = P.COLS
+    local step = P.SIZE + P.GAP
+    local width = cols * step - P.GAP + 32
+    local f = CreateFrame("Frame", "StreamingTouchComposer", UIParent)
+    P.frame = f
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetToplevel(true)
+    f:EnableMouse(true)
+    f:SetSize(width, 470)
+    f:SetPoint("CENTER")
+    f:Hide()
+    tinsert(UISpecialFrames, "StreamingTouchComposer")
+    RoundBox(f, "BACKGROUND", -8, 26, -6):SetColor(0, 0, 0, .45)
+    RoundBox(f, "BACKGROUND", -7, 22, 0):SetColor(TC("panelEdge"))
+    RoundBox(f, "BACKGROUND", -6, 20.5, 1.5):SetColor(TC("panel"))
+    local th = addon.Theme()
+    local head = CreateFrame("Frame", nil, f)
+    head:SetPoint("TOPLEFT", 8, -8)
+    head:SetPoint("TOPRIGHT", -8, -8)
+    head:SetHeight(50)
+    RoundBox(head, "BACKGROUND", 0, 16, 0):SetColor(TC("head"))
+    local title = head:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetText("Composer la barre")
+    title:SetTextColor(unpack(th.title))
+    title:SetPoint("TOPLEFT", 16, -8)
+    f.hint = head:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.hint:SetTextColor(unpack(th.sub))
+    f.hint:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
+    local close = G.Pill(head, 34, 32, "X", function() f:Hide() end)
+    close:SetPoint("RIGHT", -8, 0)
+
+    -- Ta barre.
+    for i = 1, (addon.barre and addon.barre.MAX or 8) do
+        local s = Tile(f, P.SIZE, function() P.Pick(i) end)
+        s:SetPoint("TOPLEFT", 16 + (i - 1) * step, -70)
+        P.slots[i] = s
+    end
+    local y = -70 - P.SIZE - 24
+    f.before = G.Pill(f, 70, 30, "<", function() P.Move(-1) end)
+    f.before:SetPoint("TOPLEFT", 16, y)
+    f.after = G.Pill(f, 70, 30, ">", function() P.Move(1) end)
+    f.after:SetPoint("LEFT", f.before, "RIGHT", 6, 0)
+    f.remove = G.Pill(f, 120, 30, "Retirer", function() P.Remove() end, "Interface\\Icons\\Spell_Shadow_SacrificialShield")
+    f.remove:SetPoint("LEFT", f.after, "RIGHT", 6, 0)
+    f.count = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.count:SetPoint("LEFT", f.remove, "RIGHT", 14, 0)
+    P.chipsY = y - 44
+    local line = f:CreateTexture(nil, "ARTWORK")
+    line:SetColorTexture(TC("section"))
+    line:SetAlpha(.3)
+    line:SetSize(width - 32, 1)
+    line:SetPoint("TOPLEFT", 16, y - 38)
+
+    -- Le choix : une grille, page par page.
+    f.grid = CreateFrame("Frame", nil, f)
+    for i = 1, P.COLS * P.ROWS do
+        local t = Tile(f.grid, P.SIZE, function(self) P.Choose(self.item) end)
+        t:SetPoint("TOPLEFT", ((i - 1) % P.COLS) * step, -math.floor((i - 1) / P.COLS) * (step + 16))
+        P.tiles[i] = t
+    end
+    f.prev = G.Pill(f, 50, 30, "<", function() P.page = P.page - 1 P.Refresh() end)
+    f.next = G.Pill(f, 50, 30, ">", function() P.page = P.page + 1 P.Refresh() end)
+    f.pageText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+end
+
+-- Les onglets (en lignes qui passent à la ligne si besoin), puis la grille dessous.
+function P.Chips()
+    local f, G = P.frame, addon.settings
+    for _, c in ipairs(P.chips) do c:Hide() end
+    local x, y = 16, P.chipsY
+    local maxW = f:GetWidth() - 16
+    for i, cat in ipairs(P.cats) do
+        local w = #cat.name * 7 + 30
+        if x + w > maxW then
+            x, y = 16, y - 36
+        end
+        local c = P.chips[i]
+        if not c then
+            c = G.Pill(f, w, 30, cat.name, function() P.cat = i P.page = 1 P.Refresh() end)
+            P.chips[i] = c
+        end
+        c:SetSize(w, 30)
+        c.text:SetText(cat.name)
+        c:ClearAllPoints()
+        c:SetPoint("TOPLEFT", x, y)
+        c:Show()
+        c:Paint(i == P.cat)
+        x = x + w + 6
+    end
+    return y - 42
+end
+
+function P.Refresh()
+    local f = P.frame
+    local Q = addon.barre
+    if not f or not Q then return end
+    local items = Q.Config().items
+    for i, s in ipairs(P.slots) do
+        local it = items[i]
+        s.item = it
+        if it then
+            s.icon:SetTexture(IconOf(it))
+            s.icon:Show()
+            s.label:SetText(it.label or "")
+        else
+            s.icon:Hide()
+            s.label:SetText("")
+        end
+        if P.sel == i then s.edge:SetColor(1, .86, .5, 1) else s.edge:SetColor(.35, .33, .3, it and .5 or .2) end
+    end
+    local chosen = P.sel and items[P.sel]
+    f.before:SetEnabled(chosen ~= nil and P.sel > 1)
+    f.after:SetEnabled(chosen ~= nil and items[P.sel + 1] ~= nil)
+    f.remove:SetEnabled(chosen ~= nil)
+    f.count:SetText(#items .. " / " .. Q.MAX)
+    f.hint:SetText(chosen and ("Touche un sort pour remplacer « " .. (chosen.label or "?") .. " », ou déplace-le.")
+        or "Touche un sort pour l'ajouter à ta barre. Touche un bouton de ta barre pour le déplacer ou le retirer.")
+    -- Onglets et grille.
+    P.cats = P.Categories()
+    if P.cat > #P.cats then P.cat = 1 end
+    local gridY = P.Chips()
+    f.grid:ClearAllPoints()
+    f.grid:SetPoint("TOPLEFT", 16, gridY)
+    f.grid:SetSize(f:GetWidth() - 32, P.ROWS * (P.SIZE + P.GAP + 16))
+    local list = (P.cats[P.cat] or {}).items or {}
+    local per = P.COLS * P.ROWS
+    local pages = math.max(1, math.ceil(#list / per))
+    P.page = math.max(1, math.min(pages, P.page))
+    for i, t in ipairs(P.tiles) do
+        local it = list[(P.page - 1) * per + i]
+        t.item = it
+        if it then
+            t.icon:SetTexture(IconOf(it))
+            t.label:SetText(it.label or "")
+            local have = false
+            for _, old in ipairs(items) do if Same(old, it) then have = true break end end
+            t.check:SetShown(have)
+            t.dim = have and .45 or 1
+            t.icon:SetVertexColor(t.dim, t.dim, t.dim)
+            t.edge:SetColor(have and .4 or .55, have and .7 or .5, have and .4 or .35, have and .8 or .35)
+            t:Show()
+        else
+            t:Hide()
+        end
+    end
+    local bottom = gridY - P.ROWS * (P.SIZE + P.GAP + 16)
+    f.prev:ClearAllPoints()
+    f.prev:SetPoint("TOPLEFT", 16, bottom - 4)
+    f.pageText:ClearAllPoints()
+    f.pageText:SetPoint("LEFT", f.prev, "RIGHT", 10, 0)
+    f.pageText:SetText("page " .. P.page .. " / " .. pages)
+    f.next:ClearAllPoints()
+    f.next:SetPoint("LEFT", f.pageText, "RIGHT", 10, 0)
+    f.prev:SetEnabled(P.page > 1)
+    f.next:SetEnabled(P.page < pages)
+    f:SetHeight(-(bottom - 4) + 30 + 16)
+    local scale = math.min(1, UIParent:GetHeight() * .94 / f:GetHeight(), UIParent:GetWidth() * .94 / f:GetWidth())
+    f:SetScale(scale)
+end
+
+function P.Pick(i)
+    local items = addon.barre.Config().items
+    if not items[i] then P.sel = nil elseif P.sel == i then P.sel = nil else P.sel = i end
+    P.Refresh()
+end
+
+function P.Choose(item)
+    if not item then return end
+    if InCombatLockdown() then Say("la barre se compose hors combat.") return end
+    local Q = addon.barre
+    local items = Q.Config().items
+    -- Déjà dans la barre : on le choisit plutôt (pour le déplacer ou le retirer).
+    for i, old in ipairs(items) do
+        if Same(old, item) then
+            P.sel = i
+            P.Refresh()
+            return
+        end
+    end
+    local copy = {}
+    for k, v in pairs(item) do copy[k] = v end
+    if P.sel and items[P.sel] then Q.Add({copy}, P.sel) else Q.Add({copy}) end
+    P.sel = nil
+    P.Refresh()
+end
+
+function P.Move(step)
+    if InCombatLockdown() then return end
+    local Q = addon.barre
+    Q.sel = P.sel
+    Q.MoveSel(step)
+    P.sel = Q.sel
+    P.Refresh()
+end
+
+function P.Remove()
+    if InCombatLockdown() then return end
+    local Q = addon.barre
+    Q.sel = P.sel
+    Q.RemoveSel()
+    P.sel = nil
+    P.Refresh()
+end
+
+function P.Open()
+    if InCombatLockdown() then Say("la barre se compose hors combat.") return end
+    if not addon.barre then return end
+    P.Build()
+    P.sel = nil
+    P.frame:Show()
+    P.Refresh()
+end
+
+-- Le « + » au bout de la barre ouverte : dans le prolongement des boutons.
+function P.PlacePlus()
+    local Q = addon.barre
+    if not (Q and Q.bar) then return end
+    if not P.plus then
+        local b = CreateFrame("Button", nil, Q.bar)
+        b:SetSize(40, 40)
+        local edge = RoundBox(b, "BACKGROUND", 0, 20, 0)
+        edge:SetColor(TC("panelEdge"))
+        local fill = RoundBox(b, "BACKGROUND", 1, 18.5, 1.5)
+        fill:SetColor(TC("panel"))
+        b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+        b.text:SetText("+")
+        b.text:SetTextColor(1, .88, .6)
+        b.text:SetPoint("CENTER", 0, 1)
+        b:SetScript("OnClick", function() P.Open() end)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText("Composer la barre")
+            GameTooltip:AddLine("Ajouter, ranger ou retirer des sorts, au doigt.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        P.plus = b
+    end
+    local shown = {}
+    for _, b in ipairs(Q.buttons or {}) do
+        if b:IsShown() and b:GetParent() == Q.bar then shown[#shown + 1] = b end
+    end
+    local function center(fr)
+        local x, y = fr:GetCenter()
+        if not x then return end
+        local s = fr:GetEffectiveScale()
+        return x * s, y * s
+    end
+    local x, y
+    local last = shown[#shown]
+    if last then
+        local lx, ly = center(last)
+        local px, py
+        if shown[#shown - 1] then px, py = center(shown[#shown - 1]) elseif Q.handle then px, py = center(Q.handle) end
+        if lx and px then
+            x, y = lx + (lx - px), ly + (ly - py)
+        end
+    elseif Q.handle then
+        local hx, hy = center(Q.handle)
+        if hx then x, y = hx + (Q.Config().dir or -1) * 60 * Q.handle:GetEffectiveScale(), hy end
+    end
+    if not x then P.plus:Hide() return end
+    local bs = Q.bar:GetEffectiveScale()
+    local left, bottom = Q.bar:GetLeft(), Q.bar:GetBottom()
+    if not left then P.plus:Hide() return end
+    P.plus:ClearAllPoints()
+    P.plus:SetPoint("CENTER", Q.bar, "BOTTOMLEFT", x / bs - left, y / bs - bottom)
+    P.plus:SetShown(#(Q.Config().items) < Q.MAX)
+end
+
+local hooked = CreateFrame("Frame")
+hooked:RegisterEvent("PLAYER_LOGIN")
+hooked:SetScript("OnEvent", function()
+    local Q = addon.barre
+    if Q and Q.Layout then
+        hooksecurefunc(Q, "Layout", function() C_Timer.After(0, function() pcall(P.PlacePlus) end) end)
+        C_Timer.After(1.5, function() pcall(P.PlacePlus) end)
+    end
+end)
+
+SLASH_STREAMINGTOUCHDIVERS1 = "/stdivers"
+SlashCmdList.STREAMINGTOUCHDIVERS = function() P.Open() end
