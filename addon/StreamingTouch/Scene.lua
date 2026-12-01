@@ -20,7 +20,7 @@ local function DB()
 end
 
 Sc.DEFAULT = {on = true, delay = 3, chat = true, guide = true, quests = true, minimap = false,
-    meterPeace = true, vignette = true, procs = true, bags = false, under = true, keepStep = true}
+    meterPeace = true, vignette = true, procs = true, bags = false, under = true, keepStep = true, recap = true}
 
 function Sc.Config()
     local db = DB()
@@ -252,6 +252,16 @@ end
 function Sc.Preview()
     Sc.preview = GetTime() + 6
     Sc.Apply(true)
+    pcall(Sc.Wave, 1, .25, .15)
+    -- Et le bilan, pour le voir (avec des chiffres d'exemple).
+    C_Timer.After(6.2, function()
+        pcall(Sc.Wave, 1, .82, .4)
+        if Sc.Config().recap then
+            Sc.recapStats = {at = GetTime() - 6, length = 6, money = (GetMoney and GetMoney() or 0), items = 0,
+                shownUntil = GetTime() + 6}
+            pcall(Sc.ShowRecap)
+        end
+    end)
     Say("aperçu du mode combat (6 secondes).")
 end
 
@@ -272,6 +282,188 @@ function Sc.BuildVignette()
     v:SetAlpha(0)
     v:Hide()
     Sc.vignette = v
+end
+
+-- ===== 3.4 : l'onde de combat et le bilan ======================================================
+-- Le combat commence : une onde rouge part de ton pouce (le centre de l'arc de sorts).
+-- Il finit : une onde dorée, puis un petit bilan en haut de l'écran (durée, expérience, or, objets),
+-- qui se remplit encore quelques secondes pendant que tu fouilles les corps.
+local function Secret(v) return issecretvalue ~= nil and issecretvalue(v) or false end
+local function Num(f, ...)
+    local ok, v = pcall(f, ...)
+    if ok and type(v) == "number" and not Secret(v) then return v end
+end
+function Sc.Wave(r, g, b)
+    if not Sc.Config().vignette then return end
+    if not Sc.wave then
+        local f = CreateFrame("Frame", nil, UIParent)
+        f:SetFrameStrata("BACKGROUND")
+        f:SetSize(10, 10)
+        f:EnableMouse(false)
+        local t = f:CreateTexture(nil, "ARTWORK")
+        t:SetTexture("Interface\\Cooldown\\star4")
+        if t.SetBlendMode then t:SetBlendMode("ADD") end
+        t:SetAllPoints()
+        local grp = f:CreateAnimationGroup()
+        local s = grp:CreateAnimation("Scale")
+        if s.SetScaleFrom then s:SetScaleFrom(.2, .2) s:SetScaleTo(1, 1) elseif s.SetScale then s:SetScale(5, 5) end
+        s:SetDuration(.6)
+        if s.SetSmoothing then s:SetSmoothing("OUT") end
+        local a = grp:CreateAnimation("Alpha")
+        if a.SetFromAlpha then a:SetFromAlpha(.9) a:SetToAlpha(0) elseif a.SetChange then a:SetChange(-1) end
+        a:SetDuration(.6)
+        grp:SetScript("OnFinished", function() f:Hide() end)
+        f.tex, f.anim = t, grp
+        Sc.wave = f
+    end
+    local w = Sc.wave
+    local S = addon.spells
+    local x, y
+    if S and S.main and S.main:IsVisible() then
+        local cx, cy = S.main:GetCenter()
+        if cx then
+            local k = S.main:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            x, y = cx * k, cy * k
+        end
+    end
+    x, y = x or UIParent:GetWidth() * .82, y or UIParent:GetHeight() * .3
+    local size = UIParent:GetHeight() * .9
+    w:SetSize(size, size)
+    w:ClearAllPoints()
+    w:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+    w.tex:SetVertexColor(r, g, b)
+    w:Show()
+    w.anim:Stop()
+    w.anim:Play()
+end
+
+function Sc.FightStart()
+    local level = Num(UnitLevel, "player")
+    Sc.stats = {at = GetTime(), xp = Num(UnitXP, "player"), max = Num(UnitXPMax, "player"), level = level,
+        money = GetMoney and GetMoney() or 0, items = 0}
+    Sc.Wave(1, .25, .15)
+end
+
+-- Expérience gagnée depuis le début du combat (même avec un niveau gagné entre-temps).
+function Sc.Gained(st)
+    st = st or Sc.stats
+    if not st or not st.xp then return 0 end
+    local xp, level = Num(UnitXP, "player"), Num(UnitLevel, "player")
+    if not xp then return 0 end
+    if level and st.level and level > st.level then return (st.max or 0) - st.xp + xp end
+    return math.max(0, xp - st.xp)
+end
+
+function Sc.FightEnd()
+    local st = Sc.stats
+    if not st then return end
+    st.length = GetTime() - st.at
+    st.shownUntil = GetTime() + 7
+    Sc.Wave(1, .82, .4)
+    if Sc.Config().recap and st.length >= 2 then
+        Sc.recapStats = st
+        C_Timer.After(.4, function() pcall(Sc.ShowRecap) end)
+    end
+end
+
+function Sc.BuildRecap()
+    if Sc.recap then return end
+    local TC = addon.TC
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetFrameStrata("MEDIUM")
+    f:SetSize(360, 58)
+    f:SetPoint("TOP", UIParent, "TOP", 0, -96)
+    f:EnableMouse(false)
+    local function disc(layer, r, g, b, a, inset)
+        local t = f:CreateTexture(nil, "BACKGROUND", nil, layer)
+        t:SetTexture("Interface\\Buttons\\WHITE8X8")
+        t:SetVertexColor(r, g, b, a)
+        t:SetPoint("TOPLEFT", inset, -inset)
+        t:SetPoint("BOTTOMRIGHT", -inset, inset)
+        return t
+    end
+    local er, eg, eb = TC("panelEdge")
+    local pr, pg, pb = TC("panel")
+    f.edge = disc(-6, er, eg, eb, .7, 0)
+    f.back = disc(-5, pr, pg, pb, .92, 1.5)
+    -- Liseré doré en haut, qui part du centre.
+    f.shine = f:CreateTexture(nil, "ARTWORK")
+    f.shine:SetTexture("Interface\\Buttons\\WHITE8X8")
+    f.shine:SetHeight(2)
+    f.shine:SetPoint("TOPLEFT", 12, -1.5)
+    f.shine:SetPoint("TOPRIGHT", -12, -1.5)
+    if f.shine.SetGradient and CreateColor then
+        pcall(f.shine.SetGradient, f.shine, "HORIZONTAL", CreateColor(1, .85, .5, 0), CreateColor(1, .85, .5, 1))
+    else
+        f.shine:SetVertexColor(1, .85, .5, .8)
+    end
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.title:SetPoint("TOP", 0, -9)
+    f.title:SetTextColor(1, .88, .6)
+    f.line = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.line:SetPoint("TOP", f.title, "BOTTOM", 0, -6)
+    local grp = f:CreateAnimationGroup()
+    local a = grp:CreateAnimation("Alpha")
+    if a.SetFromAlpha then a:SetFromAlpha(0) a:SetToAlpha(1) elseif a.SetChange then a:SetChange(1) end
+    a:SetDuration(.35)
+    local tr = grp:CreateAnimation("Translation")
+    if tr.SetOffset then tr:SetOffset(0, -10) end
+    tr:SetDuration(.35)
+    if tr.SetSmoothing then tr:SetSmoothing("OUT") end
+    f.anim = grp
+    f:Hide()
+    f:SetScript("OnUpdate", function(self, elapsed)
+        self.wait = (self.wait or 0) - elapsed
+        if self.wait <= 0 then
+            self.wait = .25
+            pcall(Sc.FillRecap)
+        end
+        local st = Sc.recapStats
+        local left = st and (st.shownUntil - GetTime()) or 0
+        if left <= 0 then self:Hide() elseif left < .6 then self:SetAlpha(left / .6) end
+    end)
+    Sc.recap = f
+end
+
+function Sc.FillRecap()
+    local f, st = Sc.recap, Sc.recapStats
+    if not f or not st then return end
+    local secs = math.floor((st.length or 0) + .5)
+    f.title:SetText(string.format("Combat terminé  ·  %d s", secs))
+    local parts = {}
+    local xp = Sc.Gained(st)
+    if xp > 0 then parts[#parts + 1] = "|cffb48cff+" .. (BreakUpLargeNumbers and BreakUpLargeNumbers(xp) or xp) .. " XP|r" end
+    local money = (GetMoney and GetMoney() or 0) - (st.money or 0)
+    if money > 0 and GetCoinTextureString then parts[#parts + 1] = "+" .. GetCoinTextureString(money) end
+    if (st.items or 0) > 0 then parts[#parts + 1] = "|cff8fe08f" .. st.items .. (st.items > 1 and " objets" or " objet") .. "|r" end
+    f.line:SetText(#parts > 0 and table.concat(parts, "     ") or "|cff9aa0b4Rien de gagné cette fois.|r")
+    f:SetWidth(math.max(300, f.line:GetStringWidth() + 60, f.title:GetStringWidth() + 60))
+end
+
+function Sc.ShowRecap()
+    Sc.BuildRecap()
+    local f = Sc.recap
+    Sc.FillRecap()
+    f:SetAlpha(1)
+    f:Show()
+    f.anim:Stop()
+    f.anim:Play()
+end
+
+-- Un objet ramassé pendant que le bilan est à l'écran : il compte.
+local LOOT_PREFIX
+function Sc.Loot(msg)
+    local st = Sc.recapStats or Sc.stats
+    if not st or type(msg) ~= "string" or Secret(msg) then return end
+    if st.shownUntil and GetTime() > st.shownUntil then return end
+    if not LOOT_PREFIX then
+        local pattern = LOOT_ITEM_SELF or "Vous recevez le butin : %s."
+        LOOT_PREFIX = pattern:match("^(.-)%%s") or "Vous recevez le butin"
+    end
+    if msg:sub(1, #LOOT_PREFIX) == LOOT_PREFIX then
+        st.items = (st.items or 0) + 1
+        if st.shownUntil then st.shownUntil = math.max(st.shownUntil, GetTime() + 3) end
+    end
 end
 
 -- ===== Sacs : jamais sous l'arc de sorts ======================================================
@@ -472,7 +664,8 @@ end)
 
 Sc.events = CreateFrame("Frame")
 for _, ev in ipairs({"PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-    "PLAYER_TARGET_CHANGED", "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", "BAG_OPEN"}) do
+    "PLAYER_TARGET_CHANGED", "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", "BAG_OPEN",
+    "CHAT_MSG_LOOT"}) do
     pcall(Sc.events.RegisterEvent, Sc.events, ev)
 end
 Sc.events:SetScript("OnEvent", function(_, event, arg)
@@ -490,10 +683,14 @@ Sc.events:SetScript("OnEvent", function(_, event, arg)
         C_Timer.After(.5, function() pcall(Sc.Layers) end)
     elseif event == "PLAYER_REGEN_ENABLED" then
         if Sc.layersPending then pcall(Sc.Layers) end
+        pcall(Sc.FightEnd)
+    elseif event == "CHAT_MSG_LOOT" then
+        pcall(Sc.Loot, arg)
     elseif event == "PLAYER_ENTERING_WORLD" then
         Sc.fight = nil
         C_Timer.After(1, function() pcall(Sc.Apply, Sc.Fighting()) end)
     elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_TARGET_CHANGED" then
+        if event == "PLAYER_REGEN_DISABLED" then pcall(Sc.FightStart) end
         pcall(Sc.Check)
     elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
         if arg then Sc.procs[arg] = true end
@@ -564,10 +761,11 @@ function Sc.BuildSettings(page, G)
     Toggle("quests", "Suivi des quêtes", 478, -114, 190, "Interface\\Icons\\INV_Misc_Note_01")
 
     Section(s, "Effets", 0, -160, 668)
-    Toggle("vignette", "Halo de combat", 0, -182, 150, "Interface\\Icons\\Spell_Fire_SealOfFire")
-    Toggle("procs", "Sorts en alerte", 156, -182, 150, "Interface\\Icons\\Spell_Holy_SurgeOfLight")
-    Toggle("meterPeace", "Dégâts en combat", 312, -182, 170, "Interface\\Icons\\Ability_Warrior_BattleShout")
-    Toggle("minimap", "Atténuer la carte", 488, -182, 180, "Interface\\Icons\\INV_Misc_Map_01")
+    Toggle("vignette", "Halo, onde", 0, -182, 120, "Interface\\Icons\\Spell_Fire_SealOfFire")
+    Toggle("recap", "Bilan", 126, -182, 100, "Interface\\Icons\\INV_Misc_Coin_01")
+    Toggle("procs", "Alertes", 232, -182, 110, "Interface\\Icons\\Spell_Holy_SurgeOfLight")
+    Toggle("meterPeace", "Dégâts en combat", 348, -182, 168, "Interface\\Icons\\Ability_Warrior_BattleShout")
+    Toggle("minimap", "Carte pâle", 522, -182, 146, "Interface\\Icons\\INV_Misc_Map_01")
 
     Section(s, "Écran", 0, -228, 668)
     Toggle("under", "Fenêtres du jeu devant l'arc", 0, -250, 250, "Interface\\Icons\\INV_Misc_Book_09")

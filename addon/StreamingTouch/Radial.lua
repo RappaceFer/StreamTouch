@@ -886,6 +886,7 @@ function R.HoldBadge(b, hold, size)
         if b.holdBadge then
             b.holdBadge:Hide()
             b.holdRim:Hide()
+            if b.holdOut then b.holdOut:Hide() end
         end
         return
     end
@@ -901,17 +902,31 @@ function R.HoldBadge(b, hold, size)
             tex:AddMaskTexture(mask)
         end
     end
-    -- 3.3 : pastille plus discrète (plus petite, liseré fin et doux, légèrement transparente).
-    local side = math.max(11, (size or 50) * .27)
-    b.holdRim:SetSize(side + 2, side + 2)
-    b.holdRim:SetVertexColor(1, .88, .6, .8)
+    -- 3.4 : second sort bien lisible mais propre : une médaille nette (contour sombre, liseré doré, icône pleine).
+    if not b.holdOut then
+        b.holdOut = b:CreateTexture(nil, "OVERLAY", nil, 4)
+        b.holdOut:SetTexture(WHITE)
+        b.holdOut:SetVertexColor(0, 0, 0, .85)
+        local mask = b:CreateMaskTexture()
+        mask:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetAllPoints(b.holdOut)
+        b.holdOut:AddMaskTexture(mask)
+    end
+    local side = math.max(15, (size or 50) * .36)
+    b.holdRim:SetSize(side + 3, side + 3)
+    b.holdRim:SetVertexColor(1, .86, .5, 1)
     b.holdRim:ClearAllPoints()
-    b.holdRim:SetPoint("CENTER", b, "TOPRIGHT", -side * .45, -side * .45)
-    b.holdBadge:SetAlpha(.9)
+    b.holdRim:SetPoint("CENTER", b, "TOPRIGHT", -side * .3, -side * .3)
+    b.holdOut:SetSize(side + 7, side + 7)
+    b.holdOut:ClearAllPoints()
+    b.holdOut:SetPoint("CENTER", b.holdRim, "CENTER")
+    b.holdOut:Show()
+    b.holdBadge:SetAlpha(1)
     b.holdBadge:SetSize(side, side)
     b.holdBadge:ClearAllPoints()
     b.holdBadge:SetPoint("CENTER", b.holdRim, "CENTER")
     b.holdBadge:SetTexture(R.HoldIcon(hold))
+    b.holdBadge:SetTexCoord(.1, .9, .1, .9)
     b.holdRim:Show()
     b.holdBadge:Show()
 end
@@ -4404,7 +4419,7 @@ end
 
 -- Fondu derrière un groupe ouvert : la barre et le rond (StreamingTouchDB.fondu, 35 % par défaut).
 function addon.Fondu()
-    local v = tonumber(StreamingTouchDB and StreamingTouchDB.fondu) or .35
+    local v = tonumber(StreamingTouchDB and StreamingTouchDB.fondu) or .6
     return math.max(.1, math.min(1, v))
 end
 function Q.Fade()
@@ -4463,9 +4478,24 @@ function Q.FillPop(k, b, item, size)
     local perRow = math.max(1, math.min(6, #entries))
     local rows = math.max(1, math.ceil(#entries / perRow))
     pop:ClearAllPoints()
+    -- 3.4 : la bulle d'un groupe a un fond doux et son nom au-dessus : on voit tout de suite ce qui s'est ouvert.
+    if not pop.plate then
+        local TC = addon.TC
+        pop.edge = RoundBox(pop, "BACKGROUND", -6, 14, -6)
+        pop.edge:SetColor(TC("panelEdge"))
+        pop.plate = RoundBox(pop, "BACKGROUND", -5, 12.5, -4.5)
+        pop.plate:SetColor(TC("panel"))
+        pop.title = pop:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        pop.title:SetPoint("BOTTOM", pop, "TOP", 0, 6)
+        pop.title:SetTextColor(1, .88, .6)
+    end
+    local boxed = shape == "ligne"
+    for _, part in ipairs(pop.edge.parts) do part:SetShown(boxed) end
+    for _, part in ipairs(pop.plate.parts) do part:SetShown(boxed) end
+    pop.title:SetText(boxed and (item.label or select(1, Q.Look(item)) or "") or "")
     if shape == "ligne" then
         pop:SetSize(perRow * pitch + 6, rows * pitch + 6)
-        pop:SetPoint("BOTTOM", b, "TOP", 0, 6)
+        pop:SetPoint("BOTTOM", b, "TOP", 0, 26)
     else
         pop:SetSize(1, 1)
         pop:SetPoint("CENTER", b, "CENTER", 0, 0)
@@ -4614,7 +4644,9 @@ function Q.Layout()
         b.spell, b.petSlot, b.item, b.name, b.run, b.hold = spell, petSlot, item, label, nil, nil
         b.spellID = (item.a == "SPELL" and type(item.spell) == "number") and item.spell or nil
         b.itemID = item.a == "ITEM" and item.item or nil
-        P.Paint(b, size, icon, item.color or "or", "round", "")
+        -- 3.4 : un nom court sous chaque bouton (réglage « labels » de la barre, oui par défaut).
+        P.Paint(b, size, icon, item.color or "or", "round", c.labels ~= false and label or "")
+        b.label:SetWidth(size + gap + 4)
         if Group(item) then
             pops = pops + 1
             Q.FillPop(pops, b, item, size)
@@ -4628,6 +4660,34 @@ function Q.Layout()
     end
     for i = n + 1, #Q.buttons do Q.buttons[i]:Hide() end
     for k = pops + 1, #Q.pops do Q.pops[k]:Hide() end
+    -- 3.4 : barre en ligne : un fond doux arrondi derrière les boutons, comme une vraie barre d'outils.
+    if not Q.plate then
+        local TC = addon.TC
+        local plate = CreateFrame("Frame", nil, bar)
+        plate:SetFrameLevel(math.max(0, bar:GetFrameLevel()))
+        plate.edge = RoundBox(plate, "BACKGROUND", -6, 16, 0)
+        plate.edge:SetColor(TC("panelEdge"))
+        plate.fill = RoundBox(plate, "BACKGROUND", -5, 14.5, 1.5)
+        plate.fill:SetColor(TC("panel"))
+        Q.plate = plate
+    end
+    if c.shape == "ligne" and n > 0 then
+        local lo, hi = 0, 0
+        for i = 1, n do
+            local x = Q.Place(c.shape, dir, i, n, size, gap)
+            lo, hi = math.min(lo, x), math.max(hi, x)
+        end
+        local pad = size / 2 + 8
+        local labelRoom = c.labels ~= false and 14 or 0
+        -- La poignée reste à part : le fond commence au premier bouton.
+        if dir < 0 then hi = Q.Place(c.shape, dir, 1, n, size, gap) else lo = Q.Place(c.shape, dir, 1, n, size, gap) end
+        Q.plate:ClearAllPoints()
+        Q.plate:SetPoint("TOPLEFT", f, "CENTER", lo - pad, pad)
+        Q.plate:SetPoint("BOTTOMRIGHT", f, "CENTER", hi + pad, -pad - labelRoom)
+        Q.plate:Show()
+    else
+        Q.plate:Hide()
+    end
     h:SetAttribute("pops", pops)
     h:SetAttribute("autoclose", c.autoclose ~= false)
     bar:SetShown(c.open ~= false)
