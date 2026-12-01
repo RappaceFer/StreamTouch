@@ -579,7 +579,15 @@ function Sc.BuildSettings(page, G)
     end, "Interface\\Icons\\INV_Misc_Gem_Variety_01")
     s.ringCenter:SetPoint("TOPLEFT", 412, -250)
 
-    Section(s, "Thème de l'interface", 0, -296, 668)
+    s.sac = Pill(s, 250, 30, "Sac tactile", function()
+        local db = DB()
+        db.sacOff = not db.sacOff or nil
+        if db.sacOff and addon.sac and addon.sac.frame and not InCombatLockdown() then addon.sac.frame:Hide() end
+        Refresh()
+    end, "Interface\\Icons\\INV_Misc_Bag_10")
+    s.sac:SetPoint("TOPLEFT", 0, -286)
+
+    Section(s, "Thème de l'interface", 0, -326, 668)
     s.themes = {}
     local x = 0
     for _, key in ipairs({"velours", "classique"}) do
@@ -588,15 +596,15 @@ function Sc.BuildSettings(page, G)
             DB().theme = key
             Refresh()
         end)
-        b:SetPoint("TOPLEFT", x, -318)
+        b:SetPoint("TOPLEFT", x, -348)
         b.key = key
         s.themes[#s.themes + 1] = b
         x = x + 146
     end
     s.reload = Pill(s, 210, 30, "Recharger pour voir", function() if ReloadUI then ReloadUI() end end, "Interface\\Icons\\Spell_Holy_Resurrection")
-    s.reload:SetPoint("TOPLEFT", 300, -318)
+    s.reload:SetPoint("TOPLEFT", 300, -348)
     s.themeHelp = Font(s, "GameFontHighlightSmall", "Le thème change les menus, les boutons et cette fenêtre (après « Recharger »).")
-    s.themeHelp:SetPoint("TOPLEFT", 0, -356)
+    s.themeHelp:SetPoint("TOPLEFT", 0, -386)
     s.themeHelp:SetWidth(660)
     s.themeHelp:SetJustifyH("LEFT")
 end
@@ -609,6 +617,7 @@ function Sc.RefreshSettings(page)
     page.delay:SetText((cfg.delay or 3) .. " s")
     for key, b in pairs(page.toggles) do b:Paint(cfg[key] and true or false) end
     page.ringCenter:Paint(not DB().ringAtKey)
+    page.sac:Paint(not DB().sacOff)
     local current = DB().theme or "velours"
     for _, b in ipairs(page.themes) do b:Paint(b.key == current) end
 end
