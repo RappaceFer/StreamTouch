@@ -200,12 +200,14 @@ local function RoundBox(parent, layer, sub, radius, inset)
     local function piece(texture)
         local t = parent:CreateTexture(nil, layer, nil, sub)
         t:SetTexture(texture)
+        if t.SetSnapToPixelGrid then pcall(t.SetSnapToPixelGrid, t, false) end
+        if t.SetTexelSnappingBias then pcall(t.SetTexelSnappingBias, t, 0) end
         box.parts[#box.parts + 1] = t
         return t
     end
     local mid = piece(WHITE)
-    mid:SetPoint("TOPLEFT", inset + radius, -inset)
-    mid:SetPoint("BOTTOMRIGHT", -inset - radius, inset)
+    mid:SetPoint("TOPLEFT", inset + radius - 1, -inset)
+    mid:SetPoint("BOTTOMRIGHT", -inset - radius + 1, inset)
     local left = piece(WHITE)
     left:SetPoint("TOPLEFT", inset, -inset - radius)
     left:SetPoint("BOTTOMRIGHT", parent, "BOTTOMLEFT", inset + radius, inset + radius)
