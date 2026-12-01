@@ -20,7 +20,8 @@ local function DB()
 end
 
 Sc.DEFAULT = {on = true, delay = 3, chat = true, guide = true, quests = true, minimap = false,
-    meterPeace = true, vignette = true, procs = true, bags = false, under = true, keepStep = true, recap = true, wave = true}
+    meterPeace = true, vignette = true, procs = true, bags = false, under = true, keepStep = true, recap = true, wave = true,
+    petAlert = true, aspectAlert = true, ammo = true, session = true}
 
 function Sc.Config()
     local db = DB()
@@ -176,6 +177,7 @@ function Sc.Apply(fight)
     local cfg = Sc.Config()
     if not cfg.on then fight = false end
     Sc.fight = fight
+    pcall(Sc.AspectCheck, fight)
     for key, get in pairs(Sc.GROUPS) do
         local target
         if key == "meter" then
@@ -471,6 +473,294 @@ function Sc.Loot(msg)
     end
 end
 
+-- ===== 3.6 : le compagnon du chasseur ==========================================================
+-- 1. Familier en danger : sous 40 % de vie, Guérison du familier respire en rouge sur l'arc et la barre
+--    (ou, s'il n'y est pas, une petite alerte apparaît près de l'arc).
+-- 2. Rappel d'aspect : au début d'un combat sans aspect actif, une icône te le rappelle.
+-- 3. Munitions : le nombre de flèches / balles sur le bouton Tir automatique (orange sous 200, rouge sous 50).
+-- 4. Session : XP par heure et temps avant le prochain niveau, au centre du menu rond (et /stsession).
+local function SpellNameOf(id)
+    if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
+    if GetSpellInfo then return (GetSpellInfo(id)) end
+end
+local function IsHunter() return select(2, UnitClass("player")) == "HUNTER" end
+-- Tous les boutons de l'arc et de la barre Divers (et de leurs groupes).
+local function EachButton(f)
+    local S = addon.spells
+    if S and S.pool then
+        for i = 1, S.used or 0 do if S.pool[i] then f(S.pool[i]) end end
+        for _, pop in ipairs(S.flyPool or {}) do for _, b in ipairs(pop.buttons or {}) do f(b) end end
+    end
+    local Q = addon.barre
+    if Q then
+        for _, b in ipairs(Q.buttons or {}) do f(b) end
+        for _, pop in pairs(Q.pops or {}) do
+            if type(pop) == "table" then for _, b in ipairs(pop.buttons or {}) do f(b) end end
+        end
+    end
+end
+-- Un halo qui respire autour d'un bouton (couleur au choix).
+local function Pulse(b, key, on, r, g, bl)
+    local t = b[key]
+    if not on then
+        if t then t.anim:Stop() t:Hide() end
+        return t
+    end
+    if not t then
+        t = b:CreateTexture(nil, "OVERLAY", nil, 7)
+        t:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        if t.SetBlendMode then t:SetBlendMode("ADD") end
+        t:SetPoint("CENTER")
+        local grp = t:CreateAnimationGroup()
+        grp:SetLooping("BOUNCE")
+        local a = grp:CreateAnimation("Alpha")
+        if a.SetFromAlpha then a:SetFromAlpha(.3) a:SetToAlpha(1) elseif a.SetChange then a:SetChange(.7) end
+        a:SetDuration(.45)
+        t.anim = grp
+        b[key] = t
+    end
+    t:SetVertexColor(r, g, bl)
+    local w = (b:GetWidth() or 50) * 1.9
+    t:SetSize(w, w)
+    t:Show()
+    if not t.anim:IsPlaying() then t.anim:Play() end
+    return t
+end
+-- Petite alerte flottante près de l'arc (quand le bouton n'est ni sur l'arc ni sur la barre).
+local function Alert(key, icon, text, r, g, b)
+    Sc.alerts = Sc.alerts or {}
+    local f = Sc.alerts[key]
+    if not f then
+        f = CreateFrame("Frame", nil, UIParent)
+        f:SetFrameStrata("MEDIUM")
+        f:SetSize(52, 52)
+        f:EnableMouse(false)
+        f.ring = f:CreateTexture(nil, "BACKGROUND")
+        f.ring:SetTexture("Interface\\Buttons\\WHITE8X8")
+        f.ring:SetSize(52, 52)
+        f.ring:SetPoint("CENTER")
+        f.icon = f:CreateTexture(nil, "ARTWORK")
+        f.icon:SetSize(44, 44)
+        f.icon:SetPoint("CENTER")
+        f.icon:SetTexCoord(.08, .92, .08, .92)
+        for _, t in ipairs({f.ring, f.icon}) do
+            local m = f:CreateMaskTexture()
+            m:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            m:SetAllPoints(t)
+            t:AddMaskTexture(m)
+        end
+        f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        f.text:SetPoint("TOP", f, "BOTTOM", 0, -2)
+        local grp = f:CreateAnimationGroup()
+        grp:SetLooping("BOUNCE")
+        local s = grp:CreateAnimation("Scale")
+        if s.SetScaleFrom then s:SetScaleFrom(1, 1) s:SetScaleTo(1.12, 1.12) elseif s.SetScale then s:SetScale(1.12, 1.12) end
+        s:SetDuration(.5)
+        f.anim = grp
+        f:Hide()
+        Sc.alerts[key] = f
+    end
+    f.icon:SetTexture(icon)
+    f.ring:SetVertexColor(r, g, b, 1)
+    f.text:SetText(text)
+    f.text:SetTextColor(r, g, b)
+    -- Place : au-dessus de l'arc de sorts (centre du joystick caméra), les alertes côte à côte.
+    local S = addon.spells
+    local x, y = UIParent:GetWidth() * .8, UIParent:GetHeight() * .5
+    if S and S.main then
+        local cx, cy = S.main:GetCenter()
+        if cx then
+            local k = S.main:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            x, y = cx * k - 40, cy * k + 190
+        end
+    end
+    local slot = key == "pet" and 0 or 1
+    f:ClearAllPoints()
+    f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x - slot * 66, y)
+    return f
+end
+local function ShowAlert(f, on)
+    if not f then return end
+    if on then
+        if not f:IsShown() then f:Show() f.anim:Play() end
+    elseif f:IsShown() then
+        f.anim:Stop()
+        f:Hide()
+    end
+end
+
+-- 1. Familier en danger. Vie lisible : on compare ; vie « secrète » (en combat, selon le jeu) :
+-- une courbe de couleur du jeu donne directement la teinte (transparente au-dessus de 40 %).
+function Sc.PetCurve()
+    if Sc.curve ~= nil then return Sc.curve end
+    Sc.curve = false
+    pcall(function()
+        if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and UnitHealthPercent and CreateColor) then return end
+        local c = C_CurveUtil.CreateColorCurve()
+        if c.SetType and Enum and Enum.LuaCurveType then c:SetType(Enum.LuaCurveType.Step) end
+        c:AddPoint(0, CreateColor(1, .22, .16, 1))
+        c:AddPoint(.4, CreateColor(1, .22, .16, 0))
+        Sc.curve = c
+    end)
+    return Sc.curve
+end
+function Sc.PetState()
+    if not UnitExists("pet") or UnitIsDead("pet") then return false end
+    local okH, h = pcall(UnitHealth, "pet")
+    local okM, m = pcall(UnitHealthMax, "pet")
+    if okH and okM and not Secret(h) and not Secret(m) and type(h) == "number" and type(m) == "number" and m > 0 then
+        return h / m < .4
+    end
+    return "secret"
+end
+function Sc.PetDanger()
+    local cfg = Sc.Config()
+    local mend = SpellNameOf(136)
+    local state = (cfg.petAlert and IsHunter()) and Sc.PetState() or false
+    local color
+    if state == "secret" then
+        local curve = Sc.PetCurve()
+        if curve then
+            local ok, c = pcall(UnitHealthPercent, "pet", true, curve)
+            if ok and c then color = c end
+        end
+        if not color then state = false end
+    end
+    local onArc = false
+    EachButton(function(b)
+        local match = mend and b:IsVisible() and b.spell == mend
+        if match then onArc = true end
+        local t = Pulse(b, "stPet", match and state and true or false, 1, .22, .16)
+        if t and match and color then pcall(t.SetVertexColor, t, color:GetRGBA()) end
+    end)
+    local f = Alert("pet", "Interface\\Icons\\Ability_Hunter_MendPet", "Familier !", 1, .3, .25)
+    ShowAlert(f, state and not onArc and true or false)
+    -- Vie secrète : l'alerte est là mais transparente tant que le familier va bien (la couleur du jeu décide).
+    if color and f:IsShown() then
+        pcall(f.ring.SetVertexColor, f.ring, color:GetRGBA())
+        pcall(f.icon.SetVertexColor, f.icon, color:GetRGBA())
+        pcall(f.text.SetTextColor, f.text, color:GetRGBA())
+    elseif f:IsShown() then
+        f.icon:SetVertexColor(1, 1, 1, 1)
+    end
+end
+
+-- 2. Rappel d'aspect (chasseur) : un aspect actif ? (lisible hors combat et au tout début du combat).
+Sc.ASPECTS = {13165, 13163, 5118, 13159, 13161, 20043, 34074, 61846}
+function Sc.AspectOn()
+    local S = addon.spells
+    if not (S and S.IsActive) then return true end
+    local known = false
+    for _, id in ipairs(Sc.ASPECTS) do
+        local name = SpellNameOf(id)
+        if name and IsPlayerSpell and IsPlayerSpell(id) then known = true end
+        if name and S.IsActive(name, id) then return true end
+    end
+    return not known
+end
+function Sc.AspectCheck(fight)
+    local cfg = Sc.Config()
+    local f = Alert("aspect", "Interface\\Icons\\Spell_Nature_RavenForm", "Aspect ?", 1, .85, .45)
+    if not (fight and cfg.aspectAlert and IsHunter()) then ShowAlert(f, false) return end
+    -- En combat, les effets peuvent devenir illisibles : on décide au début, et l'alerte part après 6 s.
+    if InCombatLockdown() then
+        if f:IsShown() and Sc.aspectUntil and GetTime() > Sc.aspectUntil then ShowAlert(f, false) end
+        return
+    end
+    local ok, on = pcall(Sc.AspectOn)
+    local show = ok and not on
+    if show and not f:IsShown() then Sc.aspectUntil = GetTime() + 6 end
+    ShowAlert(f, show)
+end
+
+-- 3. Munitions sur le bouton Tir automatique.
+function Sc.Ammo()
+    local cfg = Sc.Config()
+    local shot = SpellNameOf(75)
+    local count
+    if cfg.ammo and IsHunter() and GetInventoryItemCount then
+        local slot = 0
+        if GetInventorySlotInfo then
+            local okSlot, s = pcall(GetInventorySlotInfo, "AmmoSlot")
+            if okSlot and type(s) == "number" then slot = s end
+        end
+        local ok, n = pcall(GetInventoryItemCount, "player", slot)
+        if ok and type(n) == "number" and not Secret(n) and n > 0 then count = n end
+    end
+    EachButton(function(b)
+        local mine = shot and b.spell == shot and count
+        if mine then
+            if not b.stAmmo then
+                b.stAmmo = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+                b.stAmmo:SetPoint("BOTTOM", b, "BOTTOM", 0, 3)
+                if STANDARD_TEXT_FONT then pcall(b.stAmmo.SetFont, b.stAmmo, STANDARD_TEXT_FONT, 13, "THICKOUTLINE") end
+            end
+            b.stAmmo:SetText(count)
+            if count < 50 then b.stAmmo:SetTextColor(1, .3, .25)
+            elseif count < 200 then b.stAmmo:SetTextColor(1, .65, .2)
+            else b.stAmmo:SetTextColor(.95, .95, .9) end
+            b.stAmmo:Show()
+        elseif b.stAmmo then
+            b.stAmmo:Hide()
+        end
+    end)
+end
+
+-- 4. Session : XP gagnée depuis la connexion, XP par heure, temps avant le niveau suivant.
+function Sc.SessionStart()
+    Sc.session = {at = GetTime(), gained = 0, xp = Num(UnitXP, "player"), max = Num(UnitXPMax, "player")}
+end
+function Sc.SessionXP()
+    local s = Sc.session
+    if not s then return end
+    local xp, max = Num(UnitXP, "player"), Num(UnitXPMax, "player")
+    if not xp or not s.xp then s.xp, s.max = xp, max return end
+    if xp >= s.xp then s.gained = s.gained + (xp - s.xp) else s.gained = s.gained + ((s.max or 0) - s.xp) + xp end
+    s.xp, s.max = xp, max
+end
+local function Duration(sec)
+    sec = math.floor(sec + .5)
+    if sec >= 3600 then return string.format("%d h %02d", math.floor(sec / 3600), math.floor(sec % 3600 / 60)) end
+    return string.format("%d min", math.max(1, math.floor(sec / 60)))
+end
+function Sc.SessionText()
+    local s = Sc.session
+    if not s then return end
+    local hours = (GetTime() - s.at) / 3600
+    if hours < 1 / 60 or s.gained <= 0 then return "Session : pas encore d'XP" end
+    local rate = s.gained / hours
+    local xp, max = Num(UnitXP, "player"), Num(UnitXPMax, "player")
+    local big = BreakUpLargeNumbers or tostring
+    local line = big(math.floor(rate + .5)) .. " XP/h"
+    if xp and max and rate > 0 then line = line .. "  ·  niveau dans " .. Duration((max - xp) / rate * 3600) end
+    return line
+end
+-- Au centre du menu rond, sous « Menu ».
+function Sc.SessionOnMenu()
+    local M = addon.radial
+    local ring = M and M.ring
+    if not ring then return end
+    if not Sc.sessionText then
+        Sc.sessionText = ring:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        Sc.sessionText:SetPoint("CENTER", ring, "CENTER", 0, -46)
+        Sc.sessionText:SetWidth(150)
+        Sc.sessionText:SetTextColor(.78, .72, 1)
+        ring:HookScript("OnShow", function() pcall(Sc.SessionOnMenu) end)
+    end
+    local text = Sc.Config().session and Sc.SessionText() or nil
+    Sc.sessionText:SetText(text or "")
+end
+SLASH_STREAMINGTOUCHSESSION1 = "/stsession"
+SlashCmdList.STREAMINGTOUCHSESSION = function()
+    local s = Sc.session
+    Say((Sc.SessionText() or "?") .. (s and ("  (" .. (BreakUpLargeNumbers or tostring)(s.gained) .. " XP en " .. Duration(GetTime() - s.at) .. ")") or ""))
+end
+
+function Sc.Companion()
+    pcall(Sc.PetDanger)
+    if Sc.fight then pcall(Sc.AspectCheck, true) end
+end
+
 -- ===== Sacs : jamais sous l'arc de sorts ======================================================
 -- Après que le jeu a placé les sacs, s'ils mordent sur l'arc (ou la barre « Divers »), on les décale
 -- vers la gauche, juste ce qu'il faut. Hors combat seulement (fenêtres du jeu).
@@ -665,12 +955,13 @@ Sc.clock:SetScript("OnUpdate", function(self, elapsed)
     end
     pcall(Sc.Check)
     pcall(Sc.Guard)
+    pcall(Sc.Companion)
 end)
 
 Sc.events = CreateFrame("Frame")
 for _, ev in ipairs({"PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
     "PLAYER_TARGET_CHANGED", "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", "BAG_OPEN",
-    "CHAT_MSG_LOOT"}) do
+    "CHAT_MSG_LOOT", "PLAYER_XP_UPDATE", "UNIT_INVENTORY_CHANGED", "BAG_UPDATE_DELAYED"}) do
     pcall(Sc.events.RegisterEvent, Sc.events, ev)
 end
 Sc.events:SetScript("OnEvent", function(_, event, arg)
@@ -686,11 +977,23 @@ Sc.events:SetScript("OnEvent", function(_, event, arg)
             hooksecurefunc(addon.barre, "Layout", function() pcall(Sc.Layers) end)
         end
         C_Timer.After(.5, function() pcall(Sc.Layers) end)
+        pcall(Sc.SessionStart)
+        C_Timer.After(2, function() pcall(Sc.Ammo) pcall(Sc.SessionOnMenu) end)
+        if addon.spells and addon.spells.Layout then
+            hooksecurefunc(addon.spells, "Layout", function() pcall(Sc.Ammo) end)
+        end
+        if addon.barre and addon.barre.Layout then
+            hooksecurefunc(addon.barre, "Layout", function() pcall(Sc.Ammo) end)
+        end
     elseif event == "PLAYER_REGEN_ENABLED" then
         if Sc.layersPending then pcall(Sc.Layers) end
         pcall(Sc.FightEnd)
     elseif event == "CHAT_MSG_LOOT" then
         pcall(Sc.Loot, arg)
+    elseif event == "PLAYER_XP_UPDATE" then
+        pcall(Sc.SessionXP)
+    elseif event == "UNIT_INVENTORY_CHANGED" or event == "BAG_UPDATE_DELAYED" then
+        pcall(Sc.Ammo)
     elseif event == "PLAYER_ENTERING_WORLD" then
         Sc.fight = nil
         C_Timer.After(1, function() pcall(Sc.Apply, Sc.Fighting()) end)
@@ -789,8 +1092,13 @@ function Sc.BuildSettings(page, G)
         Refresh()
     end, "Interface\\Icons\\INV_Misc_Bag_10")
     s.sac:SetPoint("TOPLEFT", 0, -286)
+    Toggle("petAlert", "Familier en danger", 256, -286, 190, "Interface\\Icons\\Ability_Hunter_MendPet")
+    Toggle("aspectAlert", "Rappel d'aspect", 452, -286, 216, "Interface\\Icons\\Spell_Nature_RavenForm")
 
-    Section(s, "Thème de l'interface", 0, -326, 668)
+    Toggle("ammo", "Munitions sur Tir", 0, -322, 250, "Interface\\Icons\\INV_Ammo_Arrow_02")
+    Toggle("session", "XP par heure (menu rond)", 256, -322, 260, "Interface\\Icons\\INV_Misc_PocketWatch_01")
+
+    Section(s, "Thème de l'interface", 0, -362, 668)
     s.themes = {}
     local x = 0
     for _, key in ipairs({"velours", "classique"}) do
@@ -799,15 +1107,15 @@ function Sc.BuildSettings(page, G)
             DB().theme = key
             Refresh()
         end)
-        b:SetPoint("TOPLEFT", x, -348)
+        b:SetPoint("TOPLEFT", x, -384)
         b.key = key
         s.themes[#s.themes + 1] = b
         x = x + 146
     end
     s.reload = Pill(s, 210, 30, "Recharger pour voir", function() if ReloadUI then ReloadUI() end end, "Interface\\Icons\\Spell_Holy_Resurrection")
-    s.reload:SetPoint("TOPLEFT", 300, -348)
+    s.reload:SetPoint("TOPLEFT", 300, -384)
     s.themeHelp = Font(s, "GameFontHighlightSmall", "Le thème change les menus, les boutons et cette fenêtre (après « Recharger »).")
-    s.themeHelp:SetPoint("TOPLEFT", 0, -386)
+    s.themeHelp:SetPoint("TOPLEFT", 0, -420)
     s.themeHelp:SetWidth(660)
     s.themeHelp:SetJustifyH("LEFT")
 end
