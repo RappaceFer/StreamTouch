@@ -20,11 +20,17 @@ local function DB()
 end
 
 Sc.DEFAULT = {on = true, delay = 3, chat = true, guide = true, quests = true, minimap = false,
-    meterPeace = true, vignette = true, procs = true, bags = true}
+    meterPeace = true, vignette = true, procs = true, bags = false, under = true, keepStep = true}
 
 function Sc.Config()
     local db = DB()
     if type(db.scene) ~= "table" then db.scene = {} end
+    -- 3.0.1 : les fenêtres du jeu passent au-dessus de l'arc ; le décalage des sacs devient facultatif.
+    if not db.scene.v301 then
+        db.scene.v301 = true
+        db.scene.bags = false
+        db.scene.under = true
+    end
     for k, v in pairs(Sc.DEFAULT) do
         if db.scene[k] == nil then db.scene[k] = v end
     end
@@ -55,7 +61,16 @@ Sc.GROUPS = {
     end,
     guide = function()
         local list = {}
-        for _, name in ipairs({"RXPFrame", "RXPFrameScrollFrame", "RXP_GuideFrame"}) do Add(list, name) end
+        local rxp = _G.RXPFrame
+        -- Garder l'étape en cours : seule la liste des étapes, le titre du guide et le pied s'effacent ;
+        -- la case « Étape n » (ce qu'il faut faire maintenant) reste à sa place.
+        if rxp and Sc.Config().keepStep and rxp.CurrentStepFrame and rxp.CurrentStepFrame:IsShown() then
+            Add(list, rxp.BottomFrame)
+            Add(list, rxp.GuideName)
+            Add(list, rxp.Footer)
+        else
+            Add(list, rxp)
+        end
         return list
     end,
     quests = function()
@@ -178,6 +193,18 @@ function Sc.Apply(fight)
                     pcall(frame.Show, frame)
                 end
                 Sc.Want(frame, 1, key)
+            end
+        end
+    end
+    -- Retour au calme : tout ce qu'on a effacé revient, même si la liste a changé entre-temps.
+    if not fight then
+        for frame, f in pairs(Sc.fade) do
+            if f.group ~= "meter" and f.group ~= nil and f.want ~= nil and f.want < 1 then
+                if Sc.hid[frame] and CanHide(frame) then
+                    Sc.hid[frame] = nil
+                    pcall(frame.Show, frame)
+                end
+                Sc.Want(frame, 1, f.group)
             end
         end
     end
@@ -329,6 +356,32 @@ function Sc.HookBags()
     end
 end
 
+-- ===== Fenêtres du jeu au-dessus de l'arc =====================================================
+-- L'arc de sorts et la barre « Divers » passent dans la couche basse de l'interface : sacs, carte,
+-- talents, grimoire, marchand… s'ouvrent par-dessus et prennent le doigt. Le menu rond reste devant.
+-- Hors combat seulement (boutons sécurisés) : en combat, on attend la fin.
+function Sc.Layers()
+    if InCombatLockdown() then Sc.layersPending = true return end
+    Sc.layersPending = nil
+    local low = Sc.Config().under
+    local S = addon.spells
+    if S and S.main then
+        S.main:SetFrameStrata(low and "LOW" or "HIGH")
+        if S.ring then S.ring:SetFrameStrata(low and "LOW" or "DIALOG") end
+        for _, pop in ipairs(S.flyPool or {}) do pcall(pop.SetFrameStrata, pop, low and "LOW" or "DIALOG") end
+    end
+    local Q = addon.barre
+    if Q and Q.frame then
+        Q.frame:SetFrameStrata(low and "LOW" or "HIGH")
+        for _, f in ipairs({Q.handle, Q.bar}) do
+            if f and f.SetFrameStrata then pcall(f.SetFrameStrata, f, low and "LOW" or "HIGH") end
+        end
+        for _, pop in pairs(Q.pops or {}) do
+            if type(pop) == "table" and pop.SetFrameStrata then pcall(pop.SetFrameStrata, pop, low and "LOW" or "HIGH") end
+        end
+    end
+end
+
 -- ===== Sorts en alerte (procs) : un halo doré qui respire sur l'arc ===========================
 local BORDER = "Interface\\Buttons\\UI-ActionButton-Border"
 local function SpellName(id)
@@ -429,8 +482,14 @@ Sc.events:SetScript("OnEvent", function(_, event, arg)
         pcall(Sc.HookBags)
         -- L'arc se refait : les halos suivent les nouveaux boutons.
         if addon.spells and addon.spells.Layout then
-            hooksecurefunc(addon.spells, "Layout", function() pcall(Sc.Glows) end)
+            hooksecurefunc(addon.spells, "Layout", function() pcall(Sc.Glows) pcall(Sc.Layers) end)
         end
+        if addon.barre and addon.barre.Layout then
+            hooksecurefunc(addon.barre, "Layout", function() pcall(Sc.Layers) end)
+        end
+        C_Timer.After(.5, function() pcall(Sc.Layers) end)
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if Sc.layersPending then pcall(Sc.Layers) end
     elseif event == "PLAYER_ENTERING_WORLD" then
         Sc.fight = nil
         C_Timer.After(1, function() pcall(Sc.Apply, Sc.Fighting()) end)
@@ -456,6 +515,7 @@ function Sc.Toggle(key)
     cfg[key] = not cfg[key]
     if key == "bags" and cfg.bags then pcall(Sc.PlaceBags) end
     if key == "procs" then pcall(Sc.Glows) end
+    if key == "under" then pcall(Sc.Layers) end
     pcall(Sc.Apply, Sc.Fighting())
     Refresh()
 end
@@ -498,24 +558,26 @@ function Sc.BuildSettings(page, G)
     s.help:SetJustifyH("LEFT")
 
     Section(s, "En combat, effacer", 0, -92, 668)
-    Toggle("chat", "Le chat", 0, -114, 130, "Interface\\Icons\\INV_Letter_15")
-    Toggle("guide", "Guide RestedXP", 136, -114, 170, "Interface\\Icons\\INV_Misc_Book_09")
-    Toggle("quests", "Suivi des quêtes", 312, -114, 176, "Interface\\Icons\\INV_Misc_Note_01")
-    Toggle("minimap", "Atténuer la carte", 494, -114, 174, "Interface\\Icons\\INV_Misc_Map_01")
+    Toggle("chat", "Le chat", 0, -114, 120, "Interface\\Icons\\INV_Letter_15")
+    Toggle("guide", "Guide RestedXP", 126, -114, 160, "Interface\\Icons\\INV_Misc_Book_09")
+    Toggle("keepStep", "Garder l'étape", 292, -114, 180, "Interface\\Icons\\INV_Misc_Note_02")
+    Toggle("quests", "Suivi des quêtes", 478, -114, 190, "Interface\\Icons\\INV_Misc_Note_01")
 
     Section(s, "Effets", 0, -160, 668)
-    Toggle("vignette", "Halo de combat", 0, -182, 170, "Interface\\Icons\\Spell_Fire_SealOfFire")
-    Toggle("procs", "Sorts en alerte", 176, -182, 170, "Interface\\Icons\\Spell_Holy_SurgeOfLight")
-    Toggle("meterPeace", "Dégâts seulement en combat", 352, -182, 250, "Interface\\Icons\\Ability_Warrior_BattleShout")
+    Toggle("vignette", "Halo de combat", 0, -182, 150, "Interface\\Icons\\Spell_Fire_SealOfFire")
+    Toggle("procs", "Sorts en alerte", 156, -182, 150, "Interface\\Icons\\Spell_Holy_SurgeOfLight")
+    Toggle("meterPeace", "Dégâts en combat", 312, -182, 170, "Interface\\Icons\\Ability_Warrior_BattleShout")
+    Toggle("minimap", "Atténuer la carte", 488, -182, 180, "Interface\\Icons\\INV_Misc_Map_01")
 
     Section(s, "Écran", 0, -228, 668)
-    Toggle("bags", "Sacs hors de l'arc", 0, -250, 190, "Interface\\Icons\\INV_Misc_Bag_08")
-    s.ringCenter = Pill(s, 210, 30, "Menu rond au centre", function()
+    Toggle("under", "Fenêtres du jeu devant l'arc", 0, -250, 250, "Interface\\Icons\\INV_Misc_Book_09")
+    Toggle("bags", "Sacs décalés", 256, -250, 150, "Interface\\Icons\\INV_Misc_Bag_08")
+    s.ringCenter = Pill(s, 250, 30, "Menu rond au centre", function()
         local db = DB()
         db.ringAtKey = not db.ringAtKey or nil
         Refresh()
     end, "Interface\\Icons\\INV_Misc_Gem_Variety_01")
-    s.ringCenter:SetPoint("TOPLEFT", 196, -250)
+    s.ringCenter:SetPoint("TOPLEFT", 412, -250)
 
     Section(s, "Thème de l'interface", 0, -296, 668)
     s.themes = {}
