@@ -4531,11 +4531,15 @@ function Q.FillPop(k, b, item, size)
         pop.title:SetPoint("BOTTOM", pop, "TOP", 0, 6)
         pop.title:SetTextColor(1, .88, .6)
     end
-    local boxed = shape == "ligne"
+    local follow = b.followAngle ~= nil
+    local boxed = shape == "ligne" and not follow
     for _, part in ipairs(pop.edge.parts) do part:SetShown(boxed) end
     for _, part in ipairs(pop.plate.parts) do part:SetShown(boxed) end
     pop.title:SetText(boxed and (item.label or select(1, Q.Look(item)) or "") or "")
-    if shape == "ligne" then
+    if follow then
+        pop:SetSize(1, 1)
+        pop:SetPoint("CENTER", b, "CENTER", 0, 0)
+    elseif shape == "ligne" then
         pop:SetSize(perRow * pitch + 6, rows * pitch + 6)
         pop:SetPoint("BOTTOM", b, "TOP", 0, 26)
     else
@@ -4554,7 +4558,12 @@ function Q.FillPop(k, b, item, size)
         local col, row = (j - 1) % perRow, math.floor((j - 1) / perRow)
         btn:SetFrameLevel(pop:GetFrameLevel() + 2)
         btn:ClearAllPoints()
-        if shape == "ligne" then
+        if follow then
+            local r2 = b.followR + size + 14
+            local step = math.deg((size + 8) / r2)
+            local deg = b.followAngle + (j - (#entries + 1) / 2) * step
+            btn:SetPoint("CENTER", addon.spells.main, "CENTER", math.cos(math.rad(deg)) * r2, math.sin(math.rad(deg)) * r2)
+        elseif shape == "ligne" then
             btn:SetPoint("CENTER", pop, "BOTTOMLEFT", 3 + (col + .5) * pitch, 3 + (row + .5) * pitch)
         else
             local x, y = Q.PopPlace(shape, j, #entries, size)
@@ -4647,11 +4656,13 @@ function Q.FollowPlace(i, n, size, gap)
     local rArc = g.r + g.item / 2 + 10 + (g.label or 0)
     local r = rArc * ringScale / myScale + size / 2 + 4
     local from, to = g.from, g.to
-    local span = to - from
-    local pitch = math.deg((size + gap + 6) / r) * (span < 0 and -1 or 1)
-    if math.abs(pitch * math.max(1, n - 1)) > math.abs(span) and n > 1 then pitch = span / (n - 1) end
-    local a = math.rad(from + (i - 1) * pitch)
-    return math.cos(a) * r, math.sin(a) * r
+    local span = from - to
+    local pitch = math.deg((size + gap + 10) / r) * (span < 0 and -1 or 1)
+    -- La première place (tout en haut) reste au rond « Divers » : on commence une place plus loin.
+    if n > 0 and math.abs(pitch * n) > math.abs(span) then pitch = span / n end
+    local deg = to + i * pitch
+    local a = math.rad(deg)
+    return math.cos(a) * r, math.sin(a) * r, deg, r
 end
 
 function Q.PlacePos()
@@ -4696,8 +4707,10 @@ function Q.Layout()
             text, macro, spell, petSlot = nil, nil, nil, nil
         end
         b:ClearAllPoints()
+        b.followAngle, b.followR = nil, nil
         if Q.Follows() then
-            local x, y = Q.FollowPlace(i, n, size, gap)
+            local x, y, deg, rr = Q.FollowPlace(i, n, size, gap)
+            b.followAngle, b.followR = deg, rr
             -- Décalage en points de la barre (le bouton a l'échelle de la barre) : x, y tels quels.
             b:SetPoint("CENTER", addon.spells.main, "CENTER", x, y)
         else

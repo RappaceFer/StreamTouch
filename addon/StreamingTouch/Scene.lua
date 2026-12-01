@@ -787,14 +787,29 @@ function Sc.SessionOnMenu()
     local ring = M and M.ring
     if not ring then return end
     if not Sc.sessionText then
-        Sc.sessionText = ring:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        Sc.sessionText:SetPoint("CENTER", ring, "CENTER", 0, -46)
-        Sc.sessionText:SetWidth(150)
-        Sc.sessionText:SetTextColor(.78, .72, 1)
+        local pill = CreateFrame("Frame", nil, ring)
+        pill:SetHeight(30)
+        pill:SetPoint("TOP", ring, "BOTTOM", 0, -10)
+        local back = pill:CreateTexture(nil, "BACKGROUND")
+        back:SetTexture("Interface\\Buttons\\WHITE8X8")
+        back:SetAllPoints()
+        back:SetVertexColor(.035, .04, .07, .92)
+        local edge = pill:CreateTexture(nil, "BORDER")
+        edge:SetTexture("Interface\\Buttons\\WHITE8X8")
+        edge:SetPoint("TOPLEFT", 0, 0)
+        edge:SetPoint("TOPRIGHT", 0, 0)
+        edge:SetHeight(1.5)
+        edge:SetVertexColor(.93, .8, .55, .7)
+        Sc.sessionText = pill:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        Sc.sessionText:SetPoint("CENTER")
+        Sc.sessionText:SetTextColor(.85, .8, 1)
+        Sc.sessionPill = pill
         ring:HookScript("OnShow", function() pcall(Sc.SessionOnMenu) end)
     end
     local text = Sc.Config().session and Sc.SessionText() or nil
     Sc.sessionText:SetText(text or "")
+    Sc.sessionPill:SetWidth((Sc.sessionText:GetStringWidth() or 100) + 32)
+    Sc.sessionPill:SetShown(text ~= nil and text ~= "")
 end
 SLASH_STREAMINGTOUCHSESSION1 = "/stsession"
 SlashCmdList.STREAMINGTOUCHSESSION = function()
