@@ -882,44 +882,62 @@ function R.HoldIcon(hold)
     end
     return I(hold.icon) or I("INV_Misc_Note_01")
 end
--- 3.10 : bouton partagé. À gauche (65 %) le sort principal, à droite (35 %) le second sort (le maintien),
--- séparés d'un fin trait doré, le tout dans le même rond. Le second sort affiche ses secondes de recharge.
+-- 3.11 : boutons ovales. Sur l'arc, chaque bouton est un ovale debout. Quand il a un second sort
+-- (le maintien), un trait doré oblique coupe le haut de l'ovale : en dessous le sort principal (environ 65 %),
+-- au-dessus, sur fond sombre, une petite icône ronde du second sort avec ses secondes de recharge (35 %).
+local OVAL_W = .82
 function R.Split(b, hold, size, holdSpell)
-    local edge = b.rim and (size - b.icon:GetWidth()) / 2 or 0
-    local w = size - 2 * math.max(0, edge)
+    local th = addon.Theme()
+    local edge = b.rim:IsShown() and math.max(2, math.floor(size / (th.rimThin or 16))) or 0
+    local W, H = math.floor(size * OVAL_W + .5), size
+    local iw, ih = W - 2 * edge, H - 2 * edge
+    -- L'ovale : tout ce qui était rond s'étire (chaque masque suit sa texture).
+    b.rim:SetSize(W, H)
+    b.glow:SetSize(W + 12, H + 12)
+    if b.shadow then b.shadow:SetSize(W + 4, H + 4) end
+    b.icon:ClearAllPoints()
+    b.icon:SetPoint("CENTER")
+    b.icon:SetSize(iw, ih)
+    local fx = .43 * iw / ih
+    b.icon:SetTexCoord(.5 - fx, .5 + fx, .07, .93)
+    for _, tex in ipairs({b.lit, b.shine, b.gloss}) do if tex then tex:SetSize(iw, ih) end end
+    b.cooldown:ClearAllPoints()
+    b.cooldown:SetAllPoints(b.icon)
+    if b.rangeRing and b.rangeRing:IsShown() then b.rangeRing:SetSize(W + 7, H + 7) end
+    b.ovalW, b.ovalH = W, H
     if not hold then
-        if b.splitOn then
-            b.splitOn = nil
-            b.splitTex:Hide()
-            b.splitLine:Hide()
+        if b.capPlate then
+            b.capPlate:Hide()
+            b.capLine:Hide()
+            b.capIcon:Hide()
+            b.capRim:Hide()
             b.splitCD:Hide()
-            b.icon:RemoveMaskTexture(b.splitMask)
-            if b.round and b.masks[3] then b.icon:AddMaskTexture(b.masks[3]) end
-            if b.splitShade then b.splitShade:Hide() end
-            b.icon:ClearAllPoints()
-            b.icon:SetPoint("CENTER")
-            b.icon:SetSize(w, w)
-            b.icon:SetTexCoord(.07, .93, .07, .93)
-            b.cooldown:ClearAllPoints()
-            b.cooldown:SetAllPoints(b.icon)
         end
-        b.splitSpell, b.splitItem = nil, nil
+        b.splitOn, b.splitSpell, b.splitItem = nil, nil, nil
         return
     end
-    if not b.splitTex then
-        b.splitMask = b:CreateMaskTexture()
-        b.splitMask:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        b.splitMask:SetPoint("CENTER")
-        b.splitTex = b:CreateTexture(nil, "ARTWORK", nil, 1)
-        b.splitTex:AddMaskTexture(b.splitMask)
-        b.splitLine = b:CreateTexture(nil, "ARTWORK", nil, 3)
-        b.splitLine:SetTexture(WHITE)
-        b.splitLine:SetVertexColor(1, .86, .5, .95)
-        b.splitLine:AddMaskTexture(b.splitMask)
-        b.splitShade = b:CreateTexture(nil, "ARTWORK", nil, 2)
-        b.splitShade:SetTexture(WHITE)
-        b.splitShade:SetVertexColor(0, 0, 0, .25)
-        b.splitShade:AddMaskTexture(b.splitMask)
+    if not b.capPlate then
+        b.ovalMask = b:CreateMaskTexture()
+        b.ovalMask:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        b.capPlate = b:CreateTexture(nil, "ARTWORK", nil, 2)
+        b.capPlate:SetTexture(WHITE)
+        b.capPlate:SetVertexColor(.05, .055, .09, .94)
+        b.capPlate:AddMaskTexture(b.ovalMask)
+        b.capLine = b:CreateTexture(nil, "ARTWORK", nil, 5)
+        b.capLine:SetTexture(WHITE)
+        b.capLine:SetVertexColor(1, .86, .5, 1)
+        b.capLine:AddMaskTexture(b.ovalMask)
+        b.capRim = b:CreateTexture(nil, "ARTWORK", nil, 3)
+        b.capRim:SetTexture(WHITE)
+        b.capRim:SetVertexColor(1, .86, .5, .9)
+        b.capIcon = b:CreateTexture(nil, "ARTWORK", nil, 4)
+        b.capIcon:SetTexCoord(.08, .92, .08, .92)
+        for _, tex in ipairs({b.capRim, b.capIcon}) do
+            local m = b:CreateMaskTexture()
+            m:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            m:SetAllPoints(tex)
+            tex:AddMaskTexture(m)
+        end
         b.splitCD = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
         if b.splitCD.SetDrawSwipe then b.splitCD:SetDrawSwipe(false) end
         if b.splitCD.SetDrawEdge then b.splitCD:SetDrawEdge(false) end
@@ -927,40 +945,46 @@ function R.Split(b, hold, size, holdSpell)
         if b.splitCD.SetHideCountdownNumbers then b.splitCD:SetHideCountdownNumbers(false) end
         if not R.holdFont and CreateFont then
             R.holdFont = CreateFont("StreamingTouchHoldFont")
-            R.holdFont:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 14, "THICKOUTLINE")
+            R.holdFont:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 13, "THICKOUTLINE")
             R.holdFont:SetTextColor(1, .95, .8)
         end
         if R.holdFont and b.splitCD.SetCountdownFont then pcall(b.splitCD.SetCountdownFont, b.splitCD, "StreamingTouchHoldFont") end
     end
-    local main, second = w * .65, w * .35
-    b.splitMask:SetSize(w, w)
-    -- Sort principal : la partie gauche (une bande de l'icône, sans la déformer).
-    if b.masks[3] then b.icon:RemoveMaskTexture(b.masks[3]) end
-    if not b.splitOn then b.icon:AddMaskTexture(b.splitMask) end
-    b.icon:ClearAllPoints()
-    b.icon:SetPoint("LEFT", b, "CENTER", -w / 2, 0)
-    b.icon:SetSize(main, w)
-    b.icon:SetTexCoord(.07, .07 + .86 * .65, .07, .93)
-    -- Second sort : la partie droite (le milieu de son icône).
-    b.splitTex:SetTexture(R.HoldIcon(hold))
-    b.splitTex:ClearAllPoints()
-    b.splitTex:SetPoint("RIGHT", b, "CENTER", w / 2, 0)
-    b.splitTex:SetSize(second, w)
-    b.splitTex:SetTexCoord(.5 - .86 * .35 / 2, .5 + .86 * .35 / 2, .07, .93)
-    b.splitTex:Show()
-    b.splitShade:ClearAllPoints()
-    b.splitShade:SetAllPoints(b.splitTex)
-    b.splitShade:Show()
-    b.splitLine:ClearAllPoints()
-    b.splitLine:SetPoint("CENTER", b, "CENTER", -w / 2 + main, 0)
-    b.splitLine:SetSize(math.max(1.5, size / 30), w)
-    b.splitLine:Show()
-    -- La recharge du sort principal couvre tout le rond ; celle du second : ses secondes, à droite.
-    b.cooldown:ClearAllPoints()
-    b.cooldown:SetPoint("CENTER")
-    b.cooldown:SetSize(w, w)
+    b.ovalMask:ClearAllPoints()
+    b.ovalMask:SetAllPoints(b.icon)
+    -- Le trait : oblique (35°), monte vers la droite ; la part du haut, côté gauche, fait environ 35 %.
+    local theta = math.rad(35)
+    local nx, ny = -math.sin(theta), math.cos(theta)
+    local ra, rb = iw / 2, ih / 2
+    local reach = math.sqrt((ra * nx) ^ 2 + (rb * ny) ^ 2)
+    local d = .24 * reach
+    local qx, qy = nx * d, ny * d
+    local big = size * 2
+    b.capPlate:ClearAllPoints()
+    b.capPlate:SetPoint("CENTER", b, "CENTER", qx + nx * big / 2, qy + ny * big / 2)
+    b.capPlate:SetSize(big, big)
+    if b.capPlate.SetRotation then b.capPlate:SetRotation(theta) end
+    b.capPlate:Show()
+    b.capLine:ClearAllPoints()
+    b.capLine:SetPoint("CENTER", b, "CENTER", qx, qy)
+    b.capLine:SetSize(big, math.max(1.5, size / 28))
+    if b.capLine.SetRotation then b.capLine:SetRotation(theta) end
+    b.capLine:Show()
+    -- La petite icône ronde du second sort, au milieu de la part du haut.
+    local depth = reach - d
+    local side = math.max(12, math.min(depth * .86, size * .36))
+    local cx, cy = qx + nx * depth * .5, qy + ny * depth * .5
+    b.capRim:ClearAllPoints()
+    b.capRim:SetPoint("CENTER", b, "CENTER", cx, cy)
+    b.capRim:SetSize(side + 2, side + 2)
+    b.capRim:Show()
+    b.capIcon:ClearAllPoints()
+    b.capIcon:SetPoint("CENTER", b, "CENTER", cx, cy)
+    b.capIcon:SetSize(side, side)
+    b.capIcon:SetTexture(R.HoldIcon(hold))
+    b.capIcon:Show()
     b.splitCD:ClearAllPoints()
-    b.splitCD:SetAllPoints(b.splitTex)
+    b.splitCD:SetAllPoints(b.capIcon)
     b.splitCD:SetFrameLevel(b.cooldown:GetFrameLevel() + 2)
     b.splitCD:Show()
     b.splitOn = true
@@ -2809,7 +2833,7 @@ function R.RangeRing(b, on)
         b.rangeRing = t
     end
     local w = (b:GetWidth() or 50) + 7
-    b.rangeRing:SetSize(w, w)
+    if b.ovalW then b.rangeRing:SetSize(b.ovalW + 7, b.ovalH + 7) else b.rangeRing:SetSize(w, w) end
     b.rangeRing:Show()
 end
 -- 3.3 : tir automatique (ou tout sort qui se répète) : un halo doré tourne lentement derrière le bouton.
