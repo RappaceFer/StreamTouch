@@ -136,6 +136,9 @@ function K.BagParent(bag)
         p = CreateFrame("Frame", nil, K.grid)
         p:SetID(bag)
         p:SetAllPoints(K.grid)
+        -- Ce que le modèle du jeu demande parfois à son sac.
+        p.IsCombinedBagContainer = function() return false end
+        p.GetBagID = function(self) return self:GetID() end
         K.parents[bag] = p
     end
     return p
