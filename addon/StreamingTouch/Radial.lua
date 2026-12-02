@@ -15,7 +15,7 @@ local function I(name)
     if type(name) == "string" and not name:find("\\") then return "Interface\\Icons\\" .. name end
     return name
 end
-local function Say(text) print("|cffe8c46aStreaming Touch|r : " .. text) end
+local function Say(text) addon.Say(text) end
 local function Try(...)
     local list = {...}
     return function()
@@ -6017,7 +6017,7 @@ function S.Refresh()
 end
 
 function S.Open()
-    if InCombatLockdown() then print("|cffe8c46aStreaming Touch|r : réglages hors combat.") return end
+    if InCombatLockdown() then addon.Say("réglages hors combat.") return end
     if not addon.radial then return end
     if not S.editor then S.Build() end
     local e = S.editor
@@ -6915,7 +6915,7 @@ function G.Refresh()
 end
 
 function G.Open(tab)
-    if InCombatLockdown() then print("|cffe8c46aStreaming Touch|r : réglages hors combat.") return end
+    if InCombatLockdown() then addon.Say("réglages hors combat.") return end
     if not G.panel then G.Build() end
     G.tab = tab or G.tab
     local p = G.panel

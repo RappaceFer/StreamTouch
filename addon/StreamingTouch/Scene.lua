@@ -13,7 +13,7 @@ if not addon or not addon.enabled then return end
 local Sc = {fade = {}, hid = {}, procs = {}}
 addon.scene = Sc
 
-local function Say(text) print("|cffe8c46aStreaming Touch|r : " .. text) end
+local function Say(text) addon.Say(text) end
 local function DB()
     StreamingTouchDB = StreamingTouchDB or {}
     return StreamingTouchDB
@@ -1550,8 +1550,8 @@ SlashCmdList.STREAMINGTOUCHFENETRES = function(arg)
     if (arg or ""):lower():find("reset") then
         local db = StreamingTouchDB
         if type(db) == "table" then db.movers = {} end
-        print("|cffffd27fStreamingTouch|r : fenêtres remises à la place du jeu. Fais /reload.")
+        addon.Say("fenêtres remises à la place du jeu. Fais /reload.")
     else
-        print("|cffffd27fStreamingTouch|r : glisse une fenêtre du jeu par son titre pour la déplacer. /stfenetres reset pour tout remettre.")
+        addon.Say("glisse une fenêtre du jeu par son titre pour la déplacer. /stfenetres reset pour tout remettre.")
     end
 end

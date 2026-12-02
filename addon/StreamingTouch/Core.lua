@@ -14,7 +14,13 @@ local function DB()
     StreamingTouchDB = StreamingTouchDB or {}
     return StreamingTouchDB
 end
-local function Note(text) print("|cffe8c46aStreaming Touch|r : " .. text) end
+-- 3.21 : les messages de l'addon ne vont plus dans la discussion : seulement dans l'onglet
+-- « Journal de combat » (ou nulle part s'il n'existe pas).
+function addon.Say(text)
+    local f = _G.ChatFrame2
+    if f and f.AddMessage then pcall(f.AddMessage, f, "|cffe8c46aStreaming Touch|r : " .. tostring(text)) end
+end
+local function Note(text) addon.Say(text) end
 ST.DB, ST.Note = DB, Note
 
 -- ===== 3.0 : thème de toute l'interface (menus, boutons, réglages) ========================

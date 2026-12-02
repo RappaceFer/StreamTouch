@@ -13,7 +13,7 @@ local K = {buttons = {}, filter = "all", SIZE = 50, GAP = 7, COLS = 10, PAD = 16
 addon.sac = K
 
 local WHITE, CIRCLE = "Interface\\Buttons\\WHITE8X8", "Interface\\CharacterFrame\\TempPortraitAlphaMask"
-local function Say(text) print("|cffe8c46aStreaming Touch|r : " .. text) end
+local function Say(text) addon.Say(text) end
 local function DB()
     StreamingTouchDB = StreamingTouchDB or {}
     return StreamingTouchDB

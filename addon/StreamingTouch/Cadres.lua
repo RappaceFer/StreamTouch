@@ -8,7 +8,7 @@ if not addon or not addon.enabled then return end
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local BAR = "Interface\\TargetingFrame\\UI-StatusBar"
-local function Say(text) print("|cffe8c46aStreaming Touch|r : " .. text) end
+local function Say(text) addon.Say(text) end
 local function Secret(v) return issecretvalue ~= nil and issecretvalue(v) or false end
 
 local C = {frames = {}, byKey = {}, overlays = {}}
