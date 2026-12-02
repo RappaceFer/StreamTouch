@@ -882,6 +882,105 @@ function R.HoldIcon(hold)
     end
     return I(hold.icon) or I("INV_Misc_Note_01")
 end
+-- 3.10 : bouton partagé. À gauche (65 %) le sort principal, à droite (35 %) le second sort (le maintien),
+-- séparés d'un fin trait doré, le tout dans le même rond. Le second sort affiche ses secondes de recharge.
+function R.Split(b, hold, size, holdSpell)
+    local edge = b.rim and (size - b.icon:GetWidth()) / 2 or 0
+    local w = size - 2 * math.max(0, edge)
+    if not hold then
+        if b.splitOn then
+            b.splitOn = nil
+            b.splitTex:Hide()
+            b.splitLine:Hide()
+            b.splitCD:Hide()
+            b.icon:RemoveMaskTexture(b.splitMask)
+            if b.round and b.masks[3] then b.icon:AddMaskTexture(b.masks[3]) end
+            if b.splitShade then b.splitShade:Hide() end
+            b.icon:ClearAllPoints()
+            b.icon:SetPoint("CENTER")
+            b.icon:SetSize(w, w)
+            b.icon:SetTexCoord(.07, .93, .07, .93)
+            b.cooldown:ClearAllPoints()
+            b.cooldown:SetAllPoints(b.icon)
+        end
+        b.splitSpell, b.splitItem = nil, nil
+        return
+    end
+    if not b.splitTex then
+        b.splitMask = b:CreateMaskTexture()
+        b.splitMask:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        b.splitMask:SetPoint("CENTER")
+        b.splitTex = b:CreateTexture(nil, "ARTWORK", nil, 1)
+        b.splitTex:AddMaskTexture(b.splitMask)
+        b.splitLine = b:CreateTexture(nil, "ARTWORK", nil, 3)
+        b.splitLine:SetTexture(WHITE)
+        b.splitLine:SetVertexColor(1, .86, .5, .95)
+        b.splitLine:AddMaskTexture(b.splitMask)
+        b.splitShade = b:CreateTexture(nil, "ARTWORK", nil, 2)
+        b.splitShade:SetTexture(WHITE)
+        b.splitShade:SetVertexColor(0, 0, 0, .25)
+        b.splitShade:AddMaskTexture(b.splitMask)
+        b.splitCD = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
+        if b.splitCD.SetDrawSwipe then b.splitCD:SetDrawSwipe(false) end
+        if b.splitCD.SetDrawEdge then b.splitCD:SetDrawEdge(false) end
+        if b.splitCD.SetDrawBling then b.splitCD:SetDrawBling(false) end
+        if b.splitCD.SetHideCountdownNumbers then b.splitCD:SetHideCountdownNumbers(false) end
+        if not R.holdFont and CreateFont then
+            R.holdFont = CreateFont("StreamingTouchHoldFont")
+            R.holdFont:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 14, "THICKOUTLINE")
+            R.holdFont:SetTextColor(1, .95, .8)
+        end
+        if R.holdFont and b.splitCD.SetCountdownFont then pcall(b.splitCD.SetCountdownFont, b.splitCD, "StreamingTouchHoldFont") end
+    end
+    local main, second = w * .65, w * .35
+    b.splitMask:SetSize(w, w)
+    -- Sort principal : la partie gauche (une bande de l'icône, sans la déformer).
+    if b.masks[3] then b.icon:RemoveMaskTexture(b.masks[3]) end
+    if not b.splitOn then b.icon:AddMaskTexture(b.splitMask) end
+    b.icon:ClearAllPoints()
+    b.icon:SetPoint("LEFT", b, "CENTER", -w / 2, 0)
+    b.icon:SetSize(main, w)
+    b.icon:SetTexCoord(.07, .07 + .86 * .65, .07, .93)
+    -- Second sort : la partie droite (le milieu de son icône).
+    b.splitTex:SetTexture(R.HoldIcon(hold))
+    b.splitTex:ClearAllPoints()
+    b.splitTex:SetPoint("RIGHT", b, "CENTER", w / 2, 0)
+    b.splitTex:SetSize(second, w)
+    b.splitTex:SetTexCoord(.5 - .86 * .35 / 2, .5 + .86 * .35 / 2, .07, .93)
+    b.splitTex:Show()
+    b.splitShade:ClearAllPoints()
+    b.splitShade:SetAllPoints(b.splitTex)
+    b.splitShade:Show()
+    b.splitLine:ClearAllPoints()
+    b.splitLine:SetPoint("CENTER", b, "CENTER", -w / 2 + main, 0)
+    b.splitLine:SetSize(math.max(1.5, size / 30), w)
+    b.splitLine:Show()
+    -- La recharge du sort principal couvre tout le rond ; celle du second : ses secondes, à droite.
+    b.cooldown:ClearAllPoints()
+    b.cooldown:SetPoint("CENTER")
+    b.cooldown:SetSize(w, w)
+    b.splitCD:ClearAllPoints()
+    b.splitCD:SetAllPoints(b.splitTex)
+    b.splitCD:SetFrameLevel(b.cooldown:GetFrameLevel() + 2)
+    b.splitCD:Show()
+    b.splitOn = true
+    b.splitSpell = holdSpell
+    b.splitItem = hold.a == "ITEM" and hold.item or nil
+end
+function R.SplitCooldown(b)
+    if not b.splitOn then return end
+    if b.splitSpell then
+        R.ShowCooldown(b.splitCD, b.splitSpell)
+    elseif b.splitItem then
+        local cooldown = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
+        local ok, s, d = false, nil, nil
+        if cooldown then ok, s, d = pcall(cooldown, b.splitItem) end
+        if ok and Secret(s) then pcall(b.splitCD.SetCooldown, b.splitCD, s, d)
+        elseif ok and s and d and d > 1.5 then b.splitCD:SetCooldown(s, d)
+        else b.splitCD:SetCooldown(0, 0) end
+    end
+end
+
 -- 3.9 : satellites, les seconds sorts en petits boutons à part, posés à l'extérieur de leur bouton.
 function R.NewSat()
     R.sats = R.sats or {}
@@ -2422,8 +2521,6 @@ function R.Layout()
             -- juste à l'extérieur de l'arc : on le touche directement (le maintien marche toujours).
             if R.opts.fixed then
                 R.HoldBadge(b, nil)
-                R.Satellite(b, hold, size, x, y, frame, item.color or page.color, item.shape or cfg.shape,
-                    holdSpell, holdMacro, holdText)
             else
                 R.HoldBadge(b, hold, size)
             end
@@ -2442,6 +2539,8 @@ function R.Layout()
             b.itemID = item.a == "ITEM" and item.item or nil
             b.name = label
             R.Paint(b, size, icon, item.color or page.color, item.shape or cfg.shape, cfg.labels and label or "")
+            -- 3.10 : le second sort partage le bouton (65 % / 35 %).
+            if R.opts.fixed then pcall(R.Split, b, hold, size, holdSpell) end
             if item.a == "FLYOUT" or item.a == "PETBAR" or item.a == "GROUP" then
                 pops = pops + 1
                 R.FillPop(pops, b, item, frame, size, x, item.color or page.color, item.shape or cfg.shape)
@@ -2865,6 +2964,7 @@ function R.UpdateSpells()
         if b then
             pcall(R.UpdateButton, b)
             if b.holdFrame then pcall(R.HoldCooldown, b) end
+            if b.splitOn then pcall(R.SplitCooldown, b) end
         end
     end
     for i = 1, R.satUsed or 0 do

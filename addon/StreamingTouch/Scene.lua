@@ -846,9 +846,10 @@ function Sc.GuideTop()
         local W = UIParent:GetWidth()
         local s = rxp:GetEffectiveScale() / UIParent:GetEffectiveScale()
         local gap = 6
-        local col = math.floor(math.max(210, math.min(330, (W * .56) / n - gap)) / s)
-        -- Largeur d'une colonne : RestedXP recalculera ses cases à cette largeur.
-        if math.abs((rxp:GetWidth() or 0) - col) > 2 and not InCombatLockdown() then
+        local col = math.floor(math.max(210, math.min(320, (W * .5) / n - gap)) / s)
+        -- Largeur d'une colonne : RestedXP recalculera ses cases à cette largeur (une seule fois par nombre de cases).
+        if Sc.rowCol ~= col and not InCombatLockdown() then
+            Sc.rowCol = col
             rxp:SetWidth(col)
             if csf.UpdateText then C_Timer.After(0, function() pcall(csf.UpdateText) end) end
         end
@@ -864,17 +865,27 @@ function Sc.GuideTop()
         -- La liste du guide et son pied : rangés (le titre reste, pour changer de guide).
         for _, part in ipairs({rxp.BottomFrame, rxp.Footer}) do
             if part then
-                part:SetAlpha(0)
+                if part:GetAlpha() ~= 0 then part:SetAlpha(0) end
+                if not part.stHooked then
+                    part.stHooked = true
+                    part:HookScript("OnShow", function(self)
+                        if Sc.Config().guideTop then self:SetAlpha(0) end
+                    end)
+                end
                 if part.EnableMouse and not InCombatLockdown() then pcall(part.EnableMouse, part, false) end
             end
         end
         if not InCombatLockdown() then
-            rxp:SetHeight(30)
+            if math.abs((rxp:GetHeight() or 0) - 30) > 1 then rxp:SetHeight(30) end
             -- Place : la rangée centrée en haut (entre le chat et le bouton Menu), collée au bord.
             local rowW = (n * (col + gap) - gap) * s
-            local left = W * .525 - rowW / 2
-            rxp:ClearAllPoints()
-            rxp:SetPoint("TOPLEFT", UIParent, "TOPLEFT", left / s, -(8 + high * s + 32) / s)
+            local left = math.floor(W * .51 - rowW / 2 + .5)
+            local top = math.floor(8 + high * s + 32 + .5)
+            if Sc.rowLeft ~= left or Sc.rowTop ~= top then
+                Sc.rowLeft, Sc.rowTop = left, top
+                rxp:ClearAllPoints()
+                rxp:SetPoint("TOPLEFT", UIParent, "TOPLEFT", left / s, -top / s)
+            end
         end
     end)
     Sc.rowBusy = nil
@@ -885,7 +896,8 @@ function Sc.HookGuide()
     local csf = rxp and rxp.CurrentStepFrame
     if not (csf and csf.UpdateText) then return end
     Sc.guideHooked = true
-    hooksecurefunc(csf, "UpdateText", function() C_Timer.After(0, function() pcall(Sc.GuideTop) end) end)
+    -- Tout de suite après RestedXP (même image) : on ne voit jamais la colonne d'origine.
+    hooksecurefunc(csf, "UpdateText", function() pcall(Sc.GuideTop) end)
 end
 -- Retour à la fenêtre normale de RestedXP (réglage coupé).
 function Sc.GuideNormal()
@@ -894,6 +906,7 @@ function Sc.GuideNormal()
     for _, part in ipairs({rxp.BottomFrame, rxp.Footer}) do
         if part then part:SetAlpha(1) pcall(part.EnableMouse, part, true) end
     end
+    Sc.rowCol, Sc.rowLeft, Sc.rowTop = nil, nil, nil
     rxp:SetSize(235, 125)
     if rxp.CurrentStepFrame and rxp.CurrentStepFrame.UpdateText then pcall(rxp.CurrentStepFrame.UpdateText) end
     Say("guide RestedXP remis en fenêtre : place-le où tu veux.")
