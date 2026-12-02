@@ -11,7 +11,7 @@ import java.util.Map;
  *   Cible maintenue une demi-seconde vise plutôt le cadavre le plus proche.
  * - Le reste de l'écran est la souris : appui = clic, maintien = clic droit, glisser = glisser-déposer,
  * - Deux doigts (1.2.2) : molette, zoom de la caméra (en écartant ou en montant / descendant ensemble).
- * - Trois doigts touchés ensemble (sans glisser) = sacs ; quatre doigts = carte.
+ * - Un doigt, 3 touchers rapides sur l'écran = sacs (ouvrir / fermer) ; 4 touchers rapides = carte.
  * - Joystick (1.2) : poussé doucement = marcher, poussé à fond = courir (touche « / » du pavé numérique).
  * Aucune dépendance Android : le PC peut le tester.
  */
@@ -74,6 +74,13 @@ public final class Doigts {
     private final java.util.Set<Integer> trio = new java.util.HashSet<>();
     private long trioPose;
     private boolean trioFait;
+    /** Touchers rapides d'un doigt sur l'écran : combien, le dernier (heure, place), sacs en attente d'un 4e. */
+    private int touchers;
+    private long toucherPose, toucherLeve;
+    private float toucherX, toucherY;
+    private boolean sacsEnAttente;
+    private int quatrieme = -1;
+    private static final long TOUCHERS_MS = 380, ATTENTE_4E_MS = 330;
     /** Dernière heure connue (pose, avance) : pour juger un geste au moment où un doigt se lève. */
     private long dernierTemps;
     private final boolean[] enfoncees = new boolean[Touche.values().length];
@@ -121,18 +128,13 @@ public final class Doigts {
                 }
                 doigt.utilise = true;
             } else if (paireA != -1) {
-                // Un troisième doigt pendant que les deux premiers n'ont pas encore zoomé : toucher à plusieurs doigts.
-                if (geste == 0) {
-                    trio.add(paireA);
-                    trio.add(paireB);
-                    trio.add(id);
-                    paireA = paireB = -1;
-                    trioFait = false;
-                    trioPose = maintenant;
-                }
                 doigt.utilise = true;
             } else if (glisseur != -1) doigt.utilise = true;
-            else {
+            else if (sacsEnAttente && maintenant - toucherLeve < ATTENTE_4E_MS && seul(id)) {
+                sacsEnAttente = false;
+                quatrieme = id;
+                doigt.utilise = true;
+            } else {
                 // Un deuxième doigt : les deux font la molette (zoom de la caméra).
                 for (Map.Entry<Integer, Doigt> autre : doigts.entrySet()) {
                     Doigt d = autre.getValue();
@@ -150,9 +152,20 @@ public final class Doigts {
         majMaintenues();
     }
 
+    private boolean seul(int id) {
+        for (Map.Entry<Integer, Doigt> e : doigts.entrySet()) if (e.getKey() != id && e.getValue().endroit == Endroit.ECRAN) return false;
+        return true;
+    }
+
     /** Le temps passe : les maintiens arrivés au bout agissent. */
     public void avance(long maintenant) {
         dernierTemps = maintenant;
+        // Trois touchers et pas de quatrième : les sacs.
+        if (sacsEnAttente && maintenant - toucherLeve >= ATTENTE_4E_MS) {
+            sacsEnAttente = false;
+            touchers = 0;
+            pression(Touche.SACS);
+        }
         if (glisseur != -1 || paireA != -1 || !trio.isEmpty()) return;
         for (Doigt d : doigts.values()) {
             if (d.glisse || d.utilise || maintenant - d.pose < MAINTIEN_MS) continue;
@@ -275,6 +288,13 @@ public final class Doigts {
             majMaintenues();
             return;
         }
+        if (id == quatrieme) {
+            quatrieme = -1;
+            touchers = 0;
+            if (!d.glisse) pression(Touche.CARTE);
+            majMaintenues();
+            return;
+        }
         if (id == glisseur) {
             sortie.glisser(d.x, d.y, false);
             glisseur = -1;
@@ -289,10 +309,25 @@ public final class Doigts {
             }
         }
         if (!d.utilise && !d.glisse) {
-            if (d.endroit == Endroit.ECRAN) sortie.clic(d.x, d.y);
+            if (d.endroit == Endroit.ECRAN) {
+                sortie.clic(d.x, d.y);
+                compteToucher(d);
+            }
             else if (!maintenu(d.endroit) && d.endroit != Endroit.JOYSTICK) pression(toucheDe(d.endroit));
         }
         majMaintenues();
+    }
+
+    /** Un toucher bref d'un doigt sur l'écran : rapide et au même endroit que le précédent, il compte. */
+    private void compteToucher(Doigt d) {
+        boolean suite = touchers > 0 && d.pose - toucherPose < TOUCHERS_MS
+                && Math.hypot(d.x - toucherX, d.y - toucherY) < tolerance * 10;
+        touchers = suite ? touchers + 1 : 1;
+        toucherPose = d.pose;
+        toucherX = d.x;
+        toucherY = d.y;
+        toucherLeve = dernierTemps;
+        if (touchers == 3) sacsEnAttente = true;
     }
 
     /** Les boutons maintenus gardent leur touche tant qu'un doigt est dessus. */
@@ -327,6 +362,9 @@ public final class Doigts {
         }
         doigts.clear();
         trio.clear();
+        sacsEnAttente = false;
+        touchers = 0;
+        quatrieme = -1;
         trioFait = false;
         if (marche) {
             marche = false;

@@ -354,6 +354,8 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
             if (id == doigtJoy) doigts.bouge(id, ev.getX(rang), ev.getY(rang), joyX, joyY, rayon);
             doigts.avance(maintenant);
             doigts.leve(id);
+            // Trois touchers rapides : les sacs s'ouvrent s'il n'en vient pas un quatrième (carte).
+            postDelayed(verifMaintien, 360);
             if (id == doigtJoy) {
                 removeCallbacks(courseLongue);
                 doigtJoy = -1;
