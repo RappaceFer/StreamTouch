@@ -2488,7 +2488,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                if (prefConfig.disableWarnings) {
+                // Streaming Touch 1.2.1 (Rappace) : plus jamais le grand bandeau « Slow connection to PC »
+                // par-dessus la mini-carte. On s'assure seulement qu'il est caché.
+                requestedNotificationOverlayVisibility = View.GONE;
+                notificationOverlayView.setVisibility(View.GONE);
+                if (true) {
                     return;
                 }
 

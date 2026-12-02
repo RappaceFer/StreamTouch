@@ -10,8 +10,8 @@ import java.util.Map;
  * - Un bouton « touché » (Cible, Menu, Clavier, Sacs, Métiers, Talents) agit quand le doigt se lève sans glisser.
  *   Cible maintenue une demi-seconde vise plutôt le cadavre le plus proche.
  * - Le reste de l'écran est la souris : appui = clic, maintien = clic droit, glisser = glisser-déposer,
- *   deux doigts = molette (en les écartant ou en les faisant monter et descendre).
- * - Trois doigts (1.2) : glisser vers le haut = sacs, vers le bas = Échap, toucher sans glisser = carte.
+ * - Deux doigts (1.2.1) : glisser vers le haut = sacs, vers le bas = Échap, toucher sans glisser = carte.
+ * - Trois doigts (1.2.1) : molette, zoom de la caméra (en écartant ou en montant / descendant les deux premiers).
  * - Joystick (1.2) : poussé doucement = marcher, poussé à fond = courir (touche « / » du pavé numérique).
  * Aucune dépendance Android : le PC peut le tester.
  */
@@ -114,28 +114,31 @@ public final class Doigts {
             else joystick = id;
         } else if (endroit == Endroit.ECRAN) {
             dernierTemps = maintenant;
-            if (paireA != -1 && trio.isEmpty() && glisseur == -1) {
-                // Un troisième doigt : la molette s'arrête, c'est un geste à trois doigts.
-                trio.add(paireA);
-                trio.add(paireB);
-                trio.add(id);
+            if (trio.size() == 2 && !trioFait && glisseur == -1 && paireA == -1) {
+                // 1.2.1 : un troisième doigt : les deux premiers deviennent la molette (zoom de la caméra).
+                Integer[] ids = trio.toArray(new Integer[0]);
+                Doigt a = doigts.get(ids[0]), b = doigts.get(ids[1]);
+                if (a != null && b != null) {
+                    paireA = ids[0];
+                    paireB = ids[1];
+                    ecartDepart = (float) Math.hypot(a.x - b.x, a.y - b.y);
+                    milieuDepart = (a.y + b.y) / 2;
+                    geste = 0;
+                }
+                trio.clear();
                 doigt.utilise = true;
-                trioFait = false;
-                trioPose = maintenant;
-                trioDepart = moyenneTrio();
-                paireA = paireB = -1;
-            } else if (glisseur != -1 || !trio.isEmpty()) doigt.utilise = true;
-            else if (paireA == -1) {
-                // Un deuxième doigt sur l'écran : les deux deviennent la molette.
+            } else if (glisseur != -1 || !trio.isEmpty() || paireA != -1) doigt.utilise = true;
+            else {
+                // 1.2.1 : un deuxième doigt : geste à deux doigts (haut = sacs, bas = Échap, toucher = carte).
                 for (Map.Entry<Integer, Doigt> autre : doigts.entrySet()) {
                     Doigt d = autre.getValue();
                     if (autre.getKey() == id || d.endroit != Endroit.ECRAN || d.utilise) continue;
-                    paireA = autre.getKey();
-                    paireB = id;
-                    ecartDepart = (float) Math.hypot(d.x - x, d.y - y);
-                    milieuDepart = (d.y + y) / 2;
-                    geste = 0;
+                    trio.add(autre.getKey());
+                    trio.add(id);
                     d.utilise = doigt.utilise = true;
+                    trioFait = false;
+                    trioPose = maintenant;
+                    trioDepart = moyenneTrio();
                     break;
                 }
             }
@@ -185,7 +188,7 @@ public final class Doigts {
 
     /** Le maintien le plus avancé, ou null. */
     public Maintien maintienEnCours(long maintenant) {
-        if (glisseur != -1 || paireA != -1) return null;
+        if (glisseur != -1 || paireA != -1 || !trio.isEmpty()) return null;
         Maintien plus = null;
         for (Doigt d : doigts.values()) {
             if ((d.endroit != Endroit.CIBLE && d.endroit != Endroit.ECRAN && d.endroit != Endroit.CLAVIER) || d.glisse || d.utilise) continue;
