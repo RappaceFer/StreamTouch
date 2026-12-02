@@ -1074,6 +1074,8 @@ local function BagFrames()
     return list
 end
 function Sc.PlaceBags()
+    -- 3.17 : plus de placement automatique, les sacs restent là où le jeu (ou toi) les met.
+    do return end
     if not Sc.Config().bags or InCombatLockdown() then return end
     local frames = BagFrames()
     if #frames == 0 then return end
@@ -1427,3 +1429,115 @@ end
 -- /stcombat : essai du mode combat.
 SLASH_STREAMINGTOUCHCOMBAT1 = "/stcombat"
 SlashCmdList.STREAMINGTOUCHCOMBAT = function() Sc.Preview() end
+
+
+-- ===== 3.17 : toutes les fenêtres du jeu se déplacent au doigt =================================
+-- On glisse une fenêtre (par son titre ou une partie vide) : elle suit, et garde sa place à chaque
+-- ouverture. /stfenetres reset : toutes reviennent à la place du jeu (après /reload).
+Sc.MOVE_NAMES = {"CharacterFrame", "SpellBookFrame", "PlayerTalentFrame", "TalentFrame", "QuestLogFrame",
+    "QuestLogDetailFrame", "QuestFrame", "GossipFrame", "MerchantFrame", "FriendsFrame", "GuildFrame",
+    "CommunitiesFrame", "MailFrame", "OpenMailFrame", "TradeFrame", "BankFrame", "LootFrame", "TaxiFrame",
+    "ClassTrainerFrame", "TradeSkillFrame", "CraftFrame", "AuctionFrame", "AuctionHouseFrame", "PVPFrame",
+    "PVPUIFrame", "BattlefieldFrame", "LFGParentFrame", "PVEFrame", "DressUpFrame", "ItemTextFrame",
+    "TabardFrame", "GuildRegistrarFrame", "PetitionFrame", "PetStableFrame", "WorldMapFrame", "InspectFrame",
+    "KeyBindingFrame", "MacroFrame", "AchievementFrame", "CollectionsJournal", "EncounterJournal",
+    "ContainerFrameCombinedBags", "SettingsPanel", "GameMenuFrame", "HelpFrame", "ChannelFrame",
+    "WhoFrame", "RaidParentFrame", "ItemSocketingFrame", "ReforgingFrame", "TimeManagerFrame"}
+local function MoveDB()
+    local db = StreamingTouchDB
+    if type(db) ~= "table" then return nil end
+    db.movers = db.movers or {}
+    return db.movers
+end
+local function Locked(f)
+    if not InCombatLockdown() then return false end
+    local ok, p = pcall(f.IsProtected, f)
+    return not ok or p
+end
+function Sc.ApplyPos(f)
+    local m = MoveDB()
+    local p = m and f and f.stMoveName and m[f.stMoveName]
+    if not p or Locked(f) or f.stMoving then return end
+    pcall(function()
+        f:ClearAllPoints()
+        f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    end)
+end
+function Sc.Movable(f, name)
+    if not f or f.stMoveName or type(f.SetMovable) ~= "function" or Locked(f) then return end
+    local ok = pcall(function()
+        f:SetMovable(true)
+        f:SetClampedToScreen(true)
+        if not f:IsMouseEnabled() then f:EnableMouse(true) end
+        f:RegisterForDrag("LeftButton")
+    end)
+    if not ok then return end
+    f.stMoveName = name
+    f:HookScript("OnDragStart", function(self)
+        if Locked(self) then return end
+        self.stMoving = true
+        pcall(self.StartMoving, self)
+    end)
+    f:HookScript("OnDragStop", function(self)
+        if not self.stMoving then return end
+        self.stMoving = nil
+        pcall(self.StopMovingOrSizing, self)
+        pcall(self.SetUserPlaced, self, false)
+        local m = MoveDB()
+        local point, _, rel, x, y = self:GetPoint(1)
+        if m and point then m[self.stMoveName] = {point, rel or point, x or 0, y or 0} end
+    end)
+    f:HookScript("OnShow", function(self)
+        Sc.ApplyPos(self)
+        C_Timer.After(0, function() Sc.ApplyPos(self) end)
+    end)
+    if f:IsShown() then Sc.ApplyPos(f) end
+end
+function Sc.MoveAll()
+    for _, name in ipairs(Sc.MOVE_NAMES) do
+        local f = _G[name]
+        if f then pcall(Sc.Movable, f, name) end
+    end
+    for i = 1, (NUM_CONTAINER_FRAMES or 13) do
+        local name = "ContainerFrame" .. i
+        if _G[name] then pcall(Sc.Movable, _G[name], name) end
+    end
+end
+function Sc.ReapplyAll()
+    for _, name in ipairs(Sc.MOVE_NAMES) do
+        local f = _G[name]
+        if f and f.stMoveName and f:IsShown() then Sc.ApplyPos(f) end
+    end
+    for i = 1, (NUM_CONTAINER_FRAMES or 13) do
+        local f = _G["ContainerFrame" .. i]
+        if f and f.stMoveName and f:IsShown() then Sc.ApplyPos(f) end
+    end
+end
+do
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("PLAYER_LOGIN")
+    ev:RegisterEvent("ADDON_LOADED")
+    ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+    ev:SetScript("OnEvent", function(_, event)
+        C_Timer.After(0, function() pcall(Sc.MoveAll) end)
+        if event == "PLAYER_LOGIN" and not Sc.moveHooked then
+            Sc.moveHooked = true
+            -- Le jeu replace ses fenêtres quand une autre s'ouvre : on remet aussitôt les tiennes.
+            for _, fn in ipairs({"UpdateUIPanelPositions", "UpdateContainerFrameAnchors"}) do
+                if type(_G[fn]) == "function" then
+                    hooksecurefunc(fn, function() pcall(Sc.ReapplyAll) end)
+                end
+            end
+        end
+    end)
+end
+SLASH_STREAMINGTOUCHFENETRES1 = "/stfenetres"
+SlashCmdList.STREAMINGTOUCHFENETRES = function(arg)
+    if (arg or ""):lower():find("reset") then
+        local db = StreamingTouchDB
+        if type(db) == "table" then db.movers = {} end
+        print("|cffffd27fStreamingTouch|r : fenêtres remises à la place du jeu. Fais /reload.")
+    else
+        print("|cffffd27fStreamingTouch|r : glisse une fenêtre du jeu par son titre pour la déplacer. /stfenetres reset pour tout remettre.")
+    end
+end
