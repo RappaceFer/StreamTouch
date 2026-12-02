@@ -531,10 +531,24 @@ local function Alert(key, icon, text, r, g, b)
     Sc.alerts = Sc.alerts or {}
     local f = Sc.alerts[key]
     if not f then
-        f = CreateFrame("Frame", nil, UIParent)
+        -- Un bouton sûr ne se crée pas en plein combat : on attendra la fin du combat.
+        if key == "pet" and InCombatLockdown() then return nil end
+        if key == "pet" then
+            -- 3.14 : l'alerte familier est un vrai bouton : on la touche, Guérison du familier part
+            -- (par son nom : toujours le meilleur rang appris, mis à jour tout seul).
+            f = CreateFrame("Button", "StreamingTouchPetMend", UIParent, "SecureActionButtonTemplate")
+            f:RegisterForClicks("AnyUp", "AnyDown")
+            f:SetAttribute("type", "spell")
+            f.secure = true
+            -- En combat il reste là (transparent tant que le familier va bien) ; hors combat, il n'apparaît
+            -- qu'au besoin.
+            RegisterStateDriver(f, "visibility", "[@pet,exists,nodead,combat] show; hide")
+        else
+            f = CreateFrame("Frame", nil, UIParent)
+            f:EnableMouse(false)
+        end
         f:SetFrameStrata("MEDIUM")
         f:SetSize(52, 52)
-        f:EnableMouse(false)
         f.ring = f:CreateTexture(nil, "BACKGROUND")
         f.ring:SetTexture("Interface\\Buttons\\WHITE8X8")
         f.ring:SetSize(52, 52)
@@ -575,12 +589,29 @@ local function Alert(key, icon, text, r, g, b)
         end
     end
     local slot = key == "pet" and 0 or 1
+    if f.secure and InCombatLockdown() then return f end
+    if f.secure then
+        local mend = SpellNameOf(136)
+        if f:GetAttribute("spell") ~= mend then f:SetAttribute("spell", mend) end
+    end
     f:ClearAllPoints()
     f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x - slot * 66, y)
     return f
 end
 local function ShowAlert(f, on)
     if not f then return end
+    if f.secure then
+        if InCombatLockdown() then
+            f:SetAlpha(on and 1 or 0)
+        elseif on then
+            f:SetAlpha(1)
+            f:Show()
+        else
+            f:Hide()
+        end
+        if on and not f.anim:IsPlaying() then f.anim:Play() elseif not on then f.anim:Stop() end
+        return
+    end
     if on then
         if not f:IsShown() then f:Show() f.anim:Play() end
     elseif f:IsShown() then
@@ -636,6 +667,7 @@ function Sc.PetDanger()
     local f = Alert("pet", "Interface\\Icons\\Ability_Hunter_MendPet", "Familier !", 1, .3, .25)
     ShowAlert(f, state and not onArc and true or false)
     -- Vie secrète : l'alerte est là mais transparente tant que le familier va bien (la couleur du jeu décide).
+    if not f then return end
     if color and f:IsShown() then
         pcall(f.ring.SetVertexColor, f.ring, color:GetRGBA())
         pcall(f.icon.SetVertexColor, f.icon, color:GetRGBA())

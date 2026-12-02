@@ -1158,24 +1158,17 @@ function R.FitBadges()
         if f and f:IsShown() and e.b.hold then
             local size = e.r * 2
             local want = size * .68
-            local best, bestSide, bestX, bestY = nil, -1, 0, 0
-            for k, deg in ipairs(FIT_ANGLES) do
-                local a = math.rad(deg)
-                local dx, dy = math.cos(a) * e.r * .74, math.sin(a) * e.r * .74
-                local cx, cy = e.x + dx, e.y + dy
-                local room = want
-                for _, o in ipairs(list) do
-                    if o ~= e then
-                        local dist = math.sqrt((cx - o.x) ^ 2 + (cy - o.y) ^ 2)
-                        -- rayon de la médaille = (side + 7) / 2, et 3 px d'air.
-                        room = math.min(room, 2 * (dist - o.r - 3) - 7)
-                    end
+            -- 3.14 : tout en haut du bouton, collée au bord (elle dépasse un peu au-dessus).
+            local room = want
+            local cx, cy = e.x, e.y + e.r * .8
+            for _, o in ipairs(list) do
+                if o ~= e then
+                    local dist = math.sqrt((cx - o.x) ^ 2 + (cy - o.y) ^ 2)
+                    room = math.min(room, 2 * (dist - o.r - 3) - 7)
                 end
-                -- En haut à droite gardé s'il est presque aussi bon que le meilleur.
-                local score = room + (k == 1 and want * .12 or 0)
-                if score > bestSide then best, bestSide, bestX, bestY = deg, score, dx, dy end
             end
-            local side = math.max(20, math.min(want, bestSide))
+            local side = math.max(22, math.min(want, room))
+            local bestX, bestY = 0, e.r - side * .22
             f:SetSize(side + 7, side + 7)
             f.out:SetSize(side + 7, side + 7)
             f.rim:SetSize(side + 3, side + 3)
