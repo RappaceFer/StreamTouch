@@ -10,8 +10,8 @@ import java.util.Map;
  * - Un bouton « touché » (Cible, Menu, Clavier, Sacs, Métiers, Talents) agit quand le doigt se lève sans glisser.
  *   Cible maintenue une demi-seconde vise plutôt le cadavre le plus proche.
  * - Le reste de l'écran est la souris : appui = clic, maintien = clic droit, glisser = glisser-déposer,
- * - Deux doigts (1.2.1) : glisser vers le haut = sacs, vers le bas = Échap, toucher sans glisser = carte.
- * - Trois doigts (1.2.1) : molette, zoom de la caméra (en écartant ou en montant / descendant les deux premiers).
+ * - Deux doigts (1.2.2) : molette, zoom de la caméra (en écartant ou en montant / descendant ensemble).
+ * - Trois doigts touchés ensemble (sans glisser) = sacs ; quatre doigts = carte.
  * - Joystick (1.2) : poussé doucement = marcher, poussé à fond = courir (touche « / » du pavé numérique).
  * Aucune dépendance Android : le PC peut le tester.
  */
@@ -70,9 +70,8 @@ public final class Doigts {
     private boolean marche;
     /** Le joystick dose la vitesse (réglage, oui par défaut). */
     private boolean marcheProgressive = true;
-    /** Trois doigts : leurs numéros, d'où ils sont partis, quand, et si le geste a déjà agi. */
+    /** Trois ou quatre doigts posés ensemble : leurs numéros, quand le dernier s'est posé, et si c'est réglé. */
     private final java.util.Set<Integer> trio = new java.util.HashSet<>();
-    private float trioDepart;
     private long trioPose;
     private boolean trioFait;
     /** Dernière heure connue (pose, avance) : pour juger un geste au moment où un doigt se lève. */
@@ -114,56 +113,41 @@ public final class Doigts {
             else joystick = id;
         } else if (endroit == Endroit.ECRAN) {
             dernierTemps = maintenant;
-            if (trio.size() == 2 && !trioFait && glisseur == -1 && paireA == -1) {
-                // 1.2.1 : un troisième doigt : les deux premiers deviennent la molette (zoom de la caméra).
-                Integer[] ids = trio.toArray(new Integer[0]);
-                Doigt a = doigts.get(ids[0]), b = doigts.get(ids[1]);
-                if (a != null && b != null) {
-                    paireA = ids[0];
-                    paireB = ids[1];
-                    ecartDepart = (float) Math.hypot(a.x - b.x, a.y - b.y);
-                    milieuDepart = (a.y + b.y) / 2;
-                    geste = 0;
+            if (!trio.isEmpty()) {
+                // Un quatrième doigt rejoint le groupe (carte).
+                if (!trioFait && trio.size() < 4) {
+                    trio.add(id);
+                    trioPose = maintenant;
                 }
-                trio.clear();
                 doigt.utilise = true;
-            } else if (glisseur != -1 || !trio.isEmpty() || paireA != -1) doigt.utilise = true;
+            } else if (paireA != -1) {
+                // Un troisième doigt pendant que les deux premiers n'ont pas encore zoomé : toucher à plusieurs doigts.
+                if (geste == 0) {
+                    trio.add(paireA);
+                    trio.add(paireB);
+                    trio.add(id);
+                    paireA = paireB = -1;
+                    trioFait = false;
+                    trioPose = maintenant;
+                }
+                doigt.utilise = true;
+            } else if (glisseur != -1) doigt.utilise = true;
             else {
-                // 1.2.1 : un deuxième doigt : geste à deux doigts (haut = sacs, bas = Échap, toucher = carte).
+                // Un deuxième doigt : les deux font la molette (zoom de la caméra).
                 for (Map.Entry<Integer, Doigt> autre : doigts.entrySet()) {
                     Doigt d = autre.getValue();
                     if (autre.getKey() == id || d.endroit != Endroit.ECRAN || d.utilise) continue;
-                    trio.add(autre.getKey());
-                    trio.add(id);
+                    paireA = autre.getKey();
+                    paireB = id;
+                    ecartDepart = (float) Math.hypot(d.x - doigt.x, d.y - doigt.y);
+                    milieuDepart = (d.y + doigt.y) / 2;
+                    geste = 0;
                     d.utilise = doigt.utilise = true;
-                    trioFait = false;
-                    trioPose = maintenant;
-                    trioDepart = moyenneTrio();
                     break;
                 }
             }
         }
         majMaintenues();
-    }
-
-    private float moyenneTrio() {
-        float somme = 0;
-        int n = 0;
-        for (int i : trio) {
-            Doigt d = doigts.get(i);
-            if (d != null) { somme += d.y; n++; }
-        }
-        return n == 0 ? 0 : somme / n;
-    }
-
-    /** Geste à trois doigts : haut = sacs, bas = Échap, toucher bref sans glisser = carte. */
-    private void gesteTrio(long maintenant) {
-        if (trioFait) return;
-        float dy = moyenneTrio() - trioDepart;
-        float seuil = tolerance * 6;
-        if (dy < -seuil) { trioFait = true; pression(Touche.SACS); }
-        else if (dy > seuil) { trioFait = true; pression(Touche.ECHAP); }
-        else if (maintenant >= 0 && maintenant - trioPose < 450) { trioFait = true; pression(Touche.CARTE); }
     }
 
     /** Le temps passe : les maintiens arrivés au bout agissent. */
@@ -224,9 +208,8 @@ public final class Doigts {
         d.y = y;
         if (Math.hypot(x - d.departX, y - d.departY) > tolerance) d.glisse = true;
         if (trio.contains(id)) {
-            // Glissé assez loin : le geste agit tout de suite (sans attendre qu'on lève les doigts).
-            float dy = moyenneTrio() - trioDepart;
-            if (Math.abs(dy) > tolerance * 6) gesteTrio(-1);
+            // Un doigt du groupe a glissé : ce n'était pas un simple toucher, rien ne s'ouvre.
+            if (Math.hypot(x - d.departX, y - d.departY) > tolerance * 4) trioFait = true;
             return;
         }
         if (id == paireA || id == paireB) {
@@ -282,11 +265,11 @@ public final class Doigts {
         if (d == null) return;
         if (id == paireA || id == paireB) paireA = paireB = -1;
         if (trio.contains(id)) {
-            // Le premier doigt levé décide (s'il ne s'est encore rien passé) ; les autres ne font rien.
-            Doigt garde = d;
-            doigts.put(id, garde);
-            gesteTrio(dernierTemps);
-            doigts.remove(id);
+            // Le premier doigt levé décide : trois doigts = sacs, quatre = carte (toucher bref, sans glisser).
+            if (!trioFait) {
+                trioFait = true;
+                if (dernierTemps - trioPose < 700) pression(trio.size() >= 4 ? Touche.CARTE : Touche.SACS);
+            }
             trio.remove(id);
             if (trio.isEmpty()) trioFait = false;
             majMaintenues();
