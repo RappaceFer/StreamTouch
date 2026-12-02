@@ -130,9 +130,7 @@ function K.NewButton(n)
     b:SetSize(K.SIZE, K.SIZE)
     b:RegisterForClicks("AnyUp", "AnyDown")
     b:RegisterForDrag("LeftButton")
-    -- 3.17 : comme les sacs du jeu. Toucher = prendre l'objet en main (ou poser celui qu'on tient) ;
-    -- appui long (clic droit) = l'utiliser, l'équiper, ou le vendre chez un marchand.
-    b:SetAttribute("type2", "item")
+    b:SetAttribute("type", "item")
     b.back = RoundBox(b, "BACKGROUND", 0, 9, 0)
     b.back:SetColor(.12, .13, .19, .95)
     b.edge = RoundBox(b, "BACKGROUND", 1, 9, 0)
@@ -163,9 +161,6 @@ function K.NewButton(n)
     b.hl:SetAllPoints(b.icon)
     b:SetScript("OnEnter", function(self) K.Tip(self) end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() if ShoppingTooltip1 then ShoppingTooltip1:Hide() end end)
-    b:HookScript("OnClick", function(self, button, down)
-        if button == "LeftButton" and not down then K.Pickup(self) end
-    end)
     b:SetScript("OnDragStart", function(self) K.Pickup(self) end)
     b:SetScript("OnReceiveDrag", function(self) K.Pickup(self) end)
     b:HookScript("OnMouseDown", function(self) self.icon:SetVertexColor(.6, .6, .6) end)
@@ -526,6 +521,10 @@ for _, ev in ipairs({"PLAYER_LOGIN", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BAG_UP
 end
 K.events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
+        if not DB().sacBlizzV318 then
+            DB().sacBlizzV318 = true
+            DB().sacOff = true
+        end
         K.Hook()
         C_Timer.After(1, function() if not InCombatLockdown() then K.Build() end end)
     elseif event == "BAG_UPDATE_DELAYED" or event == "BAG_UPDATE" then
