@@ -25,6 +25,9 @@ public final class TouchConfig {
     }
     private static void putF(Context c,String k,float v){ prefs(c).edit().putFloat(pk(c,k),v).apply(); }
     /** 1.2 : moins d'images par seconde quand le téléphone chauffe (au lancement du jeu). */
+    /** 1.2.5 : vitesse du joystick caméra, en % (50 à 300). */
+    public static int vitesseCamera(Context c){ return Math.round(bound(prefs(c).getInt("st_vitesse_cam",100),50,300)); }
+    public static void setVitesseCamera(Context c,int v){ prefs(c).edit().putInt("st_vitesse_cam",Math.round(bound(v,50,300))).apply(); }
     public static boolean limiteChaleur(Context c){ return prefs(c).getBoolean("st_limite_chaleur",true); }
     public static void setLimiteChaleur(Context c,boolean v){ prefs(c).edit().putBoolean("st_limite_chaleur",v).apply(); }
     /** 1.2 : le joystick gauche dose la vitesse (peu poussé = marcher). */

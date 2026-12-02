@@ -91,6 +91,10 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
     // Joystick caméra : glisser = tourner, un appui = cibler, deux appuis rapides = sauter.
     private float camX, camY, camRayon, camBoutonX, camBoutonY, camDepartX, camDepartY, camDernierX, camDernierY;
     private int doigtCam = -1;
+    /** 1.2.5 : où est le doigt sur le joystick caméra, l'heure du dernier pas, et les restes de pixels. */
+    private float camDoigtX, camDoigtY, camResteX, camResteY;
+    private long camPas;
+    private final Runnable camTourne = this::pasCamera;
     private boolean camEnfonce;
     private final StickTapGesture gesteCam = new StickTapGesture();
     private final Runnable appuiCam = this::ciblerDepuisCamera;
@@ -398,10 +402,13 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
                 camDernierX = camDepartX;
                 camDernierY = camDepartY;
             }
-            if (camEnfonce) {
-                tournerCamera(x - camDernierX, y - camDernierY);
-                camDernierX = x;
-                camDernierY = y;
+            camDoigtX = x;
+            camDoigtY = y;
+            if (camEnfonce && camPas == 0) {
+                // Le joystick tourne tout seul tant que le doigt est poussé (voir pasCamera).
+                camPas = SystemClock.uptimeMillis();
+                camResteX = camResteY = 0;
+                post(camTourne);
             }
             float dx = x - camX, dy = y - camY;
             float part = Math.min(1, camRayon * .72f / Math.max(1, (float) Math.hypot(dx, dy)));
@@ -422,7 +429,40 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
         return false;
     }
 
+    /**
+     * 1.2.5 : un pas de caméra (toutes les 16 ms) : la vitesse dépend de la distance au centre du joystick.
+     * Tout près du centre : lent (avec un plancher) ; au bord et au-delà : vite (avec un plafond).
+     * Le réglage « Vitesse » du Grimoire multiplie le tout.
+     */
+    private void pasCamera() {
+        if (!camEnfonce || doigtCam == -1) { camPas = 0; return; }
+        long maintenant = SystemClock.uptimeMillis();
+        float dt = Math.min(.05f, Math.max(0, (maintenant - camPas) / 1000f));
+        camPas = maintenant;
+        float dx = camDoigtX - camX, dy = camDoigtY - camY;
+        float loin = (float) Math.hypot(dx, dy) / Math.max(1, camRayon);
+        final float mort = .1f;
+        if (loin > mort) {
+            float t = Math.min(1, (loin - mort) / (.9f - mort));
+            float facteur = TouchConfig.vitesseCamera(getContext()) / 100f;
+            // pixels de souris du jeu par seconde : 160 (plancher) à 1500 (plafond), courbe douce
+            float vitesse = (160 + (1500 - 160) * t * t) * facteur;
+            float n = (float) Math.hypot(dx, dy);
+            camResteX += dx / n * vitesse * dt;
+            camResteY += dy / n * vitesse * dt;
+            int mx = (int) camResteX, my = (int) camResteY;
+            if (mx != 0 || my != 0) {
+                camResteX -= mx;
+                camResteY -= my;
+                pc.injectPointerMoveDelta(mx, my);
+            }
+        }
+        postDelayed(camTourne, 16);
+    }
+
     private void lacherCamera() {
+        removeCallbacks(camTourne);
+        camPas = 0;
         if (camEnfonce) camera(false);
         camEnfonce = false;
         doigtCam = -1;
