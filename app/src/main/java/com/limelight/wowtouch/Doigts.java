@@ -80,6 +80,8 @@ public final class Doigts {
     private float toucherX, toucherY;
     private boolean sacsEnAttente;
     private int quatrieme = -1;
+    /** Heure du dernier geste « 3 touchers » : les clics de ces touchers ne partent pas dans le jeu. */
+    private long dernierGeste = -100000;
     private static final long TOUCHERS_MS = 380, ATTENTE_4E_MS = 330;
     /** Dernière heure connue (pose, avance) : pour juger un geste au moment où un doigt se lève. */
     private long dernierTemps;
@@ -321,14 +323,20 @@ public final class Doigts {
     /** Un toucher bref d'un doigt sur l'écran : rapide et au même endroit que le précédent, il compte. */
     private void compteToucher(Doigt d) {
         boolean suite = touchers > 0 && d.pose - toucherPose < TOUCHERS_MS
-                && Math.hypot(d.x - toucherX, d.y - toucherY) < tolerance * 10;
+                && Math.hypot(d.x - toucherX, d.y - toucherY) < tolerance * 4;
         touchers = suite ? touchers + 1 : 1;
         toucherPose = d.pose;
         toucherX = d.x;
         toucherY = d.y;
         toucherLeve = dernierTemps;
-        if (touchers == 3) sacsEnAttente = true;
+        if (touchers == 3) {
+            sacsEnAttente = true;
+            dernierGeste = dernierTemps;
+        }
     }
+
+    /** Un geste « 3 touchers » a commencé depuis cette heure (ou juste avant) : le clic en attente est annulé. */
+    public boolean gesteDepuis(long t) { return dernierGeste >= t - 150; }
 
     /** Les boutons maintenus gardent leur touche tant qu'un doigt est dessus. */
     private void majMaintenues() {

@@ -565,7 +565,11 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
                 removeCallbacks(clicEnAttente);
                 clicEnAttente = null;
                 dernierTap = -1000;
-                clicDroit(tapX, tapY);
+                // 1.2.4 : le clic droit attend un tiers de seconde : si un 3e toucher arrive, c'était le geste
+                // « sacs » (3 touchers) et rien ne part dans le jeu (pas de vente, pas d'objet utilisé).
+                final float rx = tapX, ry = tapY;
+                final long tc = t;
+                postDelayed(() -> { if (!doigts.gesteDepuis(tc)) clicDroit(rx, ry); }, 340);
                 return;
             }
             if (clicEnAttente != null) { removeCallbacks(clicEnAttente); clicEnAttente.run(); }
@@ -573,7 +577,8 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
             tapX = x;
             tapY = y;
             final float fx = x, fy = y;
-            clicEnAttente = () -> { clicEnAttente = null; envoyerClic(fx, fy); };
+            final long tc = t;
+            clicEnAttente = () -> { clicEnAttente = null; if (!doigts.gesteDepuis(tc)) envoyerClic(fx, fy); };
             postDelayed(clicEnAttente, 300);
             return;
         }
