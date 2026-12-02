@@ -263,6 +263,9 @@ final class PcKeyboardOverlay implements Clavier {
         head.addView(close,new LinearLayout.LayoutParams(dp(31*scale),dp(27*scale)));
         close.setOnClickListener(v->hide());
         board.addView(head,new LinearLayout.LayoutParams(-1,-2));
+        // 1.2 : phrases rapides (toucher = envoyer dans le chat ; maintenir = changer la phrase).
+        LinearLayout ph=rangee();
+        for(int i=0;i<PHRASES.length;i++)addPhrase(ph,i);
         // Rangées de caractères : étiquettes de la disposition choisie, positions PC fixes.
         Disposition d=Disposition.actuelle(activite);
         LinearLayout f=rangee();
@@ -284,6 +287,45 @@ final class PcKeyboardOverlay implements Clavier {
         LinearLayout r5=rangee();
         for(String label:new String[]{"Ctrl","Win","Alt","Espace","AltGr","←","↑","↓","→"})addKey(r5,label);
         refreshLabels();
+    }
+    private static final String[] PHRASES={"Merci !","Bonjour !","gg","LFG","brb"};
+    private android.content.SharedPreferences pp(){return android.preference.PreferenceManager.getDefaultSharedPreferences(activite);}
+    private String phrase(int i){return pp().getString("st_phrase_"+i,PHRASES[i]);}
+    private void addPhrase(LinearLayout row,int i){
+        TextView t=text(phrase(i),10,true);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        int alpha=Math.max(30,Math.min(255,Math.round(255*opacity/100f)));
+        t.setBackground(bg(0x24304A,alpha,0xB0E8C98A));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(26*scale),1);
+        p.setMargins(dp(1.5f),dp(2f),dp(1.5f),dp(2f));
+        row.addView(t,p);
+        t.setOnClickListener(v->envoyerPhrase(phrase(i)));
+        t.setOnLongClickListener(v->{modifierPhrase(i);return true;});
+    }
+    /** Ouvre le chat (Entrée), tape la phrase, l'envoie (Entrée). */
+    private void envoyerPhrase(String s){
+        if(s==null||s.trim().isEmpty())return;
+        releaseModifiers();
+        remote.injectKeyPress(TouchKey.KEY_ENTER);remote.injectKeyRelease(TouchKey.KEY_ENTER);
+        board.postDelayed(()->remote.injectText(s),140);
+        board.postDelayed(()->{remote.injectKeyPress(TouchKey.KEY_ENTER);remote.injectKeyRelease(TouchKey.KEY_ENTER);},420);
+    }
+    private void modifierPhrase(int i){
+        android.widget.EditText champ=new android.widget.EditText(activite);
+        champ.setSingleLine(true);
+        champ.setText(phrase(i));
+        champ.setSelection(champ.getText().length());
+        new android.app.AlertDialog.Builder(activite)
+            .setTitle(Traduction.texte(activite,"Phrase rapide "+(i+1),"Quick phrase "+(i+1)))
+            .setView(champ)
+            .setPositiveButton("OK",(d,w)->{
+                String s=champ.getText().toString().trim();
+                pp().edit().putString("st_phrase_"+i,s.isEmpty()?PHRASES[i]:s).apply();
+                refresh();
+            })
+            .setNegativeButton(Traduction.texte(activite,"Annuler","Cancel"),null)
+            .show();
     }
     private void move(float x,float y) {
         float mx=Math.max(0,parent.getWidth()-board.getWidth());

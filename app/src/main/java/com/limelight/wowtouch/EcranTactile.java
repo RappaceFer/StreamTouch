@@ -118,6 +118,7 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
         dp = getResources().getDisplayMetrics().density;
         tolerance = ViewConfiguration.get(jeu).getScaledTouchSlop();
         doigts = new Doigts(this, tolerance);
+        doigts.setMarcheProgressive(TouchConfig.marcheProgressive(getContext()));
         pinceau.setTypeface(normal);
         plume.setTypeface(normal);
         verifMaintien = () -> doigts.avance(SystemClock.uptimeMillis());
@@ -324,10 +325,11 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
                 joyDepartX = x;
                 joyDepartY = y;
                 removeCallbacks(appuiJoy);
+                removeCallbacks(courseLongue);
                 if (gesteJoy.down(maintenant)) {
-                    touche(Doigts.Touche.COURSE, true);
-                    touche(Doigts.Touche.COURSE, false);
-                    doigts.basculeCourse();
+                    post(this::ramasser);
+                } else {
+                    postDelayed(courseLongue, 600);
                 }
             }
             doigts.pose(id, ou, x, y, maintenant);
@@ -340,7 +342,10 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
                 float x = ev.getX(i), y = ev.getY(i);
                 doigts.bouge(p, x, y, joyX, joyY, rayon);
                 if (p != doigtJoy) continue;
-                if (Math.hypot(x - joyDepartX, y - joyDepartY) > tolerance) gesteJoy.moved();
+                if (Math.hypot(x - joyDepartX, y - joyDepartY) > tolerance) {
+                    gesteJoy.moved();
+                    removeCallbacks(courseLongue);
+                }
                 float part = Math.min(1, rayon / Math.max(1, (float) Math.hypot(x - joyX, y - joyY)));
                 boutonX = joyX + (x - joyX) * part;
                 boutonY = joyY + (y - joyY) * part;
@@ -350,6 +355,7 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
             doigts.avance(maintenant);
             doigts.leve(id);
             if (id == doigtJoy) {
+                removeCallbacks(courseLongue);
                 doigtJoy = -1;
                 boutonX = joyX;
                 boutonY = joyY;
@@ -422,6 +428,34 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
         camBoutonY = camY;
     }
 
+    /** 1.2 : joystick gauche maintenu sans bouger (0,6 s) : course automatique (Verr. num). */
+    private final Runnable courseLongue = this::courseAuto;
+    private void courseAuto() {
+        if (manette || edition || getVisibility() != VISIBLE || doigtJoy == -1) return;
+        gesteJoy.reset();
+        touche(Doigts.Touche.COURSE, true);
+        touche(Doigts.Touche.COURSE, false);
+        doigts.basculeCourse();
+        eclat(joyX, joyY);
+    }
+
+    /**
+     * 1.2 : double appui sur le joystick gauche : ramasser sans viser. F10 (l'addon Streaming Touch y met
+     * « viser le cadavre le plus proche »), puis F (interagir) : le corps devant toi est fouillé.
+     */
+    private void ramasser() {
+        if (manette || edition || getVisibility() != VISIBLE) return;
+        pression(TouchKey.KEY_F10);
+        postDelayed(() -> pression(TouchKey.KEY_F), 180);
+        eclat(joyX, joyY);
+    }
+
+    /** 1.2 : réglage « marcher en poussant doucement » (Grimoire, Joysticks). */
+    public void reglerMarche(boolean oui) {
+        TouchConfig.setMarcheProgressive(getContext(), oui);
+        doigts.setMarcheProgressive(oui);
+    }
+
     /** Appui bref sur le joystick de déplacement : Utiliser (la touche F). */
     private void utiliserDepuisJoystick() {
         if (manette || edition || getVisibility() != VISIBLE) return;
@@ -448,6 +482,7 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
         removeCallbacks(appuiCam);
         gesteCam.reset();
         removeCallbacks(appuiJoy);
+        removeCallbacks(courseLongue);
         gesteJoy.reset();
         boutonX = joyX;
         boutonY = joyY;
@@ -472,6 +507,7 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
             case UTILISER: return TouchKey.KEY_F;
             case CARTE: return TouchKey.KEY_M;
             case COURSE: return TouchKey.KEY_NUMLOCK;
+            case MARCHE: return TouchKey.KEY_DIVIDE;
             // Couche 2 : l'addon Streaming Touch relie F12 à la deuxième page de l'arc de sorts.
             case COUCHE: return TouchKey.KEY_F12;
             default: return TouchKey.KEY_ESC;

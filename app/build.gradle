@@ -65,8 +65,8 @@ android {
 
             applicationId "org.rappace.streamtouch"
             dimension "root"
-            versionName "1.1.4"
-            versionCode 362
+            versionName "1.2.0"
+            versionCode 363
             buildConfigField "boolean", "ROOT_BUILD", "false"
         }
     }

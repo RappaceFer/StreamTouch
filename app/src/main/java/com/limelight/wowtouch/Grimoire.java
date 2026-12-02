@@ -315,6 +315,10 @@ public final class Grimoire extends FrameLayout {
     private void sousJoysticks() {
         Context c = getContext();
         rubrique(tr("Joystick de déplacement", "Movement stick"));
+        interrupteur(tr("Marcher en poussant doucement", "Walk when pushed gently"),
+                tr("Peu poussé : tu marches. À fond : tu cours. Maintenu sans bouger : course auto. Deux appuis : ramasser.",
+                        "Gently: walk. All the way: run. Held still: auto-run. Double tap: loot."),
+                TouchConfig.marcheProgressive(getContext()), v -> ecran.reglerMarche(v));
         curseur(tr("Taille", "Size"), 50, 200, Math.round(TouchConfig.getStickScale(c) * 100), "%",
                 v -> { TouchConfig.setStickScale(c, v / 100f); ecran.actualiser(); });
         curseur(tr("Transparence", "Opacity"), 0, 100, TouchConfig.getMoveStickOpacity(c), "%",
@@ -430,6 +434,17 @@ public final class Grimoire extends FrameLayout {
                 false, () -> { fermer(); jeu.petiteFenetre(); });
         action(R.drawable.st_ic_keyboard, GEMME_BLEU, tr("Ouvrir le clavier", "Open keyboard"), null,
                 false, () -> { fermer(); ecran.executer(ActionTactile.CLAVIER); });
+
+        // 1.2 : état du téléphone, disposition utilisée, limite d'images quand il chauffe.
+        rubrique(tr("Téléphone", "Phone"));
+        info(R.drawable.st_ic_chart_bar, Appareil.resume(getContext()));
+        info(R.drawable.st_ic_squares_four, TouchConfig.tablette(getContext())
+                ? tr("Disposition « tablette » (choisie toute seule).", "\"Tablet\" layout (picked automatically).")
+                : tr("Disposition « téléphone » (choisie toute seule).", "\"Phone\" layout (picked automatically)."));
+        interrupteur(tr("Moins d'images quand il chauffe", "Fewer frames when hot"),
+                tr("Si le téléphone est chaud au lancement du jeu, l'image passe à 30 par seconde.",
+                        "If the phone is hot when the game starts, the stream runs at 30 frames per second."),
+                TouchConfig.limiteChaleur(getContext()), v -> TouchConfig.setLimiteChaleur(getContext(), v));
 
         rubrique(tr("Quand je quitte l'appli", "When I leave the app"));
         interrupteur(tr("Petite fenêtre", "Small window"),

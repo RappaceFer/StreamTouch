@@ -11,11 +11,13 @@ import java.util.Map;
  *   Cible maintenue une demi-seconde vise plutôt le cadavre le plus proche.
  * - Le reste de l'écran est la souris : appui = clic, maintien = clic droit, glisser = glisser-déposer,
  *   deux doigts = molette (en les écartant ou en les faisant monter et descendre).
+ * - Trois doigts (1.2) : glisser vers le haut = sacs, vers le bas = Échap, toucher sans glisser = carte.
+ * - Joystick (1.2) : poussé doucement = marcher, poussé à fond = courir (touche « / » du pavé numérique).
  * Aucune dépendance Android : le PC peut le tester.
  */
 public final class Doigts {
     public enum Touche { AVANCER, RECULER, GAUCHE, DROITE, SAUT, CIBLE, UTILISER, SACS, CARTE, ECHAP, MENU,
-        CADAVRE, CLAVIER, COURSE, METIERS, TALENTS, COUCHE }
+        CADAVRE, CLAVIER, COURSE, METIERS, TALENTS, COUCHE, MARCHE }
     public enum Endroit { JOYSTICK, ECRAN, SAUT, CIBLE, UTILISER, SACS, CARTE, ECHAP, MENU, CLAVIER, METIERS,
         TALENTS, COUCHE }
 
@@ -64,9 +66,21 @@ public final class Doigts {
     /** Deux doigts : 0 = pas encore décidé, 1 = pincer, 2 = monter ou descendre ensemble. */
     private int geste;
     private boolean course;
+    /** Marche (joystick peu poussé) en cours : la touche « marcher / courir » a été envoyée. */
+    private boolean marche;
+    /** Le joystick dose la vitesse (réglage, oui par défaut). */
+    private boolean marcheProgressive = true;
+    /** Trois doigts : leurs numéros, d'où ils sont partis, quand, et si le geste a déjà agi. */
+    private final java.util.Set<Integer> trio = new java.util.HashSet<>();
+    private float trioDepart;
+    private long trioPose;
+    private boolean trioFait;
+    /** Dernière heure connue (pose, avance) : pour juger un geste au moment où un doigt se lève. */
+    private long dernierTemps;
     private final boolean[] enfoncees = new boolean[Touche.values().length];
 
     public Doigts(Sortie sortie, float tolerance) { this.sortie = sortie; this.tolerance = tolerance; }
+    public void setMarcheProgressive(boolean oui) { marcheProgressive = oui; }
 
     private static boolean maintenu(Endroit e) {
         return e == Endroit.SAUT || e == Endroit.UTILISER || e == Endroit.ECHAP || e == Endroit.CARTE || e == Endroit.COUCHE;
@@ -99,7 +113,18 @@ public final class Doigts {
             if (joystick != -1) doigt.utilise = true;
             else joystick = id;
         } else if (endroit == Endroit.ECRAN) {
-            if (glisseur != -1) doigt.utilise = true;
+            dernierTemps = maintenant;
+            if (paireA != -1 && trio.isEmpty() && glisseur == -1) {
+                // Un troisième doigt : la molette s'arrête, c'est un geste à trois doigts.
+                trio.add(paireA);
+                trio.add(paireB);
+                trio.add(id);
+                doigt.utilise = true;
+                trioFait = false;
+                trioPose = maintenant;
+                trioDepart = moyenneTrio();
+                paireA = paireB = -1;
+            } else if (glisseur != -1 || !trio.isEmpty()) doigt.utilise = true;
             else if (paireA == -1) {
                 // Un deuxième doigt sur l'écran : les deux deviennent la molette.
                 for (Map.Entry<Integer, Doigt> autre : doigts.entrySet()) {
@@ -118,9 +143,30 @@ public final class Doigts {
         majMaintenues();
     }
 
+    private float moyenneTrio() {
+        float somme = 0;
+        int n = 0;
+        for (int i : trio) {
+            Doigt d = doigts.get(i);
+            if (d != null) { somme += d.y; n++; }
+        }
+        return n == 0 ? 0 : somme / n;
+    }
+
+    /** Geste à trois doigts : haut = sacs, bas = Échap, toucher bref sans glisser = carte. */
+    private void gesteTrio(long maintenant) {
+        if (trioFait) return;
+        float dy = moyenneTrio() - trioDepart;
+        float seuil = tolerance * 6;
+        if (dy < -seuil) { trioFait = true; pression(Touche.SACS); }
+        else if (dy > seuil) { trioFait = true; pression(Touche.ECHAP); }
+        else if (maintenant >= 0 && maintenant - trioPose < 450) { trioFait = true; pression(Touche.CARTE); }
+    }
+
     /** Le temps passe : les maintiens arrivés au bout agissent. */
     public void avance(long maintenant) {
-        if (glisseur != -1 || paireA != -1) return;
+        dernierTemps = maintenant;
+        if (glisseur != -1 || paireA != -1 || !trio.isEmpty()) return;
         for (Doigt d : doigts.values()) {
             if (d.glisse || d.utilise || maintenant - d.pose < MAINTIEN_MS) continue;
             if (d.endroit == Endroit.CIBLE) {
@@ -174,6 +220,12 @@ public final class Doigts {
         d.x = x;
         d.y = y;
         if (Math.hypot(x - d.departX, y - d.departY) > tolerance) d.glisse = true;
+        if (trio.contains(id)) {
+            // Glissé assez loin : le geste agit tout de suite (sans attendre qu'on lève les doigts).
+            float dy = moyenneTrio() - trioDepart;
+            if (Math.abs(dy) > tolerance * 6) gesteTrio(-1);
+            return;
+        }
         if (id == paireA || id == paireB) {
             molette();
             return;
@@ -184,6 +236,16 @@ public final class Doigts {
             appuie(Touche.DROITE, x - joyX > seuil);
             appuie(Touche.AVANCER, y - joyY < -seuil);
             appuie(Touche.RECULER, y - joyY > seuil);
+            // Peu poussé : on marche ; à fond : on court (avec un petit écart pour ne pas basculer sans arrêt).
+            if (marcheProgressive) {
+                float loin = (float) Math.hypot(x - joyX, y - joyY);
+                boolean bouge = loin > seuil;
+                boolean veut = bouge && (marche ? loin < rayon * .74f : loin < rayon * .6f);
+                if (veut != marche) {
+                    marche = veut;
+                    pression(Touche.MARCHE);
+                }
+            }
             return;
         }
         if (d.utilise || d.endroit != Endroit.ECRAN || !d.glisse) return;
@@ -216,6 +278,17 @@ public final class Doigts {
         Doigt d = doigts.remove(id);
         if (d == null) return;
         if (id == paireA || id == paireB) paireA = paireB = -1;
+        if (trio.contains(id)) {
+            // Le premier doigt levé décide (s'il ne s'est encore rien passé) ; les autres ne font rien.
+            Doigt garde = d;
+            doigts.put(id, garde);
+            gesteTrio(dernierTemps);
+            doigts.remove(id);
+            trio.remove(id);
+            if (trio.isEmpty()) trioFait = false;
+            majMaintenues();
+            return;
+        }
         if (id == glisseur) {
             sortie.glisser(d.x, d.y, false);
             glisseur = -1;
@@ -223,6 +296,11 @@ public final class Doigts {
         if (id == joystick) {
             joystick = -1;
             for (Touche t : new Touche[]{Touche.AVANCER, Touche.RECULER, Touche.GAUCHE, Touche.DROITE}) appuie(t, false);
+            // Joystick lâché : on repasse en course (la course auto et les autres déplacements restent normaux).
+            if (marche) {
+                marche = false;
+                pression(Touche.MARCHE);
+            }
         }
         if (!d.utilise && !d.glisse) {
             if (d.endroit == Endroit.ECRAN) sortie.clic(d.x, d.y);
@@ -262,6 +340,12 @@ public final class Doigts {
             if (d != null) sortie.glisser(d.x, d.y, false);
         }
         doigts.clear();
+        trio.clear();
+        trioFait = false;
+        if (marche) {
+            marche = false;
+            pression(Touche.MARCHE);
+        }
         joystick = glisseur = paireA = paireB = -1;
         for (Touche t : Touche.values()) appuie(t, false);
     }

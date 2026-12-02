@@ -286,6 +286,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Read the stream preferences
         prefConfig = PreferenceConfiguration.readPreferences(this);
+        // Streaming Touch 1.2 : téléphone chaud au lancement : 30 images par seconde pour le soulager.
+        try {
+            if (com.limelight.wowtouch.TouchConfig.limiteChaleur(this) && com.limelight.wowtouch.Appareil.chaud(this)
+                    && prefConfig.fps > 30) {
+                prefConfig.fps = 30;
+                Toast.makeText(this, "Téléphone chaud : 30 images par seconde pour cette partie.", Toast.LENGTH_LONG).show();
+            }
+        } catch (Exception ignore) {
+            // Sans information sur la chaleur, rien ne change.
+        }
         tombstonePrefs = Game.this.getSharedPreferences("DecoderTombstone", 0);
 
         // Enter landscape unless we're on a square screen
