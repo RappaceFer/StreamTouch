@@ -449,17 +449,32 @@ local function HideBlizzard()
         if c:IsShown() then pcall(c.Hide, c) end
     end
 end
--- want : true ouvrir, false fermer, nil basculer. Une seule fois par image (le jeu appelle
--- plusieurs de ces fonctions d'un coup quand on ouvre tous les sacs).
+-- want : true ouvrir, false fermer, nil basculer. Le jeu appelle plusieurs de ces fonctions d'un coup
+-- (« basculer » appelle « ouvrir » quand il croit les sacs fermés, ce qui est toujours le cas puisque
+-- ses sacs à lui sont cachés) : on note les demandes et on décide une seule fois, à l'image suivante.
+-- Une bascule l'emporte : touche Sacs une fois = ouvert, une deuxième fois = fermé.
 function K.Want(want)
+    if not K.On() or InCombatLockdown() then return end
+    HideBlizzard()
+    K.req = K.req or {}
+    if want == nil then K.req.toggle = true elseif want then K.req.open = true else K.req.close = true end
+    if K.reqPending then return end
+    K.reqPending = true
+    C_Timer.After(0, function() pcall(K.Resolve) end)
+end
+function K.Resolve()
+    K.reqPending = nil
+    local r = K.req or {}
+    K.req = nil
     if not K.On() or InCombatLockdown() then return end
     if not K.frame then K.Build() end
     if not K.frame then return end
-    local now = GetTime()
-    if K.lastAt == now and want == nil then return end
-    K.lastAt = now
     HideBlizzard()
-    if want == nil then want = not K.frame:IsShown() end
+    local want
+    if r.toggle then want = not K.frame:IsShown()
+    elseif r.close then want = false
+    elseif r.open then want = true
+    else return end
     if want then K.frame:Show() else K.frame:Hide() end
 end
 
