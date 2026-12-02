@@ -328,7 +328,7 @@ public final class Grimoire extends FrameLayout {
                 v -> { TouchConfig.setCameraStickScale(c, v / 100f); ecran.actualiser(); });
         curseur(tr("Transparence", "Opacity"), 0, 100, TouchConfig.getCameraStickOpacity(c), "%",
                 v -> { TouchConfig.setCameraStickOpacity(c, v); ecran.actualiser(); });
-        curseur(tr("Vitesse (plus tu pousses, plus ça tourne vite)", "Speed (push further to turn faster)"), 50, 300,
+        curseur(tr("Vitesse", "Speed"), 50, 300,
                 TouchConfig.vitesseCamera(c), "%", v -> TouchConfig.setVitesseCamera(c, v));
     }
 
