@@ -882,6 +882,49 @@ function R.HoldIcon(hold)
     end
     return I(hold.icon) or I("INV_Misc_Note_01")
 end
+-- 3.9 : satellites, les seconds sorts en petits boutons à part, posés à l'extérieur de leur bouton.
+function R.NewSat()
+    R.sats = R.sats or {}
+    local n = #R.sats + 1
+    local s = CreateFrame("Button", "StreamingTouchRingSat" .. R.opts.suffix .. n, R.ring, "SecureActionButtonTemplate")
+    s:RegisterForClicks("AnyUp", "AnyDown")
+    R.Visual(s)
+    R.AddCooldown(s)
+    SecureHandlerWrapScript(s, "OnClick", R.main, R.PRE, R.POST)
+    s:HookScript("OnEnter", function(self) R.Tooltip(self) end)
+    s:HookScript("OnLeave", function(self) R.HideTooltip(self) end)
+    R.sats[n] = s
+    return s
+end
+function R.Satellite(b, hold, size, x, y, frame, color, shape, holdSpell, holdMacro, holdText)
+    b.sat = nil
+    if not hold or not (holdSpell or holdMacro or holdText) then return end
+    R.satUsed = (R.satUsed or 0) + 1
+    local s = (R.sats and R.sats[R.satUsed]) or R.NewSat()
+    local d = math.max(1, math.sqrt(x * x + y * y))
+    local ss = math.floor(size * .56 + .5)
+    local k = (d + size / 2 + ss / 2 + 3) / d
+    s:SetParent(frame)
+    s:SetFrameLevel(frame:GetFrameLevel() + 2)
+    s:ClearAllPoints()
+    s:SetPoint("CENTER", R.ring, "CENTER", x * k, y * k)
+    s:SetAttribute("type", holdSpell and "spell" or "macro")
+    s:SetAttribute("spell", holdSpell)
+    s:SetAttribute("macro", holdMacro)
+    s:SetAttribute("macrotext", holdText)
+    s:SetAttribute("type2", nil)
+    if holdSpell then addon.AutoCast(s, holdSpell, (hold.a == "SPELL" and type(hold.spell) == "number") and hold.spell or nil) end
+    s.item, s.hold = hold, nil
+    s.spell = holdSpell
+    s.spellID = (hold.a == "SPELL" and type(hold.spell) == "number") and hold.spell or nil
+    s.itemID = hold.a == "ITEM" and hold.item or nil
+    s.petSlot, s.run = nil, nil
+    s.name = holdSpell or hold.label or hold.macro
+    R.Paint(s, ss, R.HoldIcon(hold), color, shape, "")
+    s:Show()
+    b.sat = s
+end
+
 -- 3.5 : la médaille du second sort (ce que lance le maintien), en haut à droite du bouton.
 -- Assez grande pour se lire, sur son propre calque (au-dessus de la recharge du sort principal),
 -- avec sa recharge à elle : voile qui tourne et secondes au milieu.
@@ -2305,6 +2348,7 @@ function R.Layout()
         end
     end
     local used, pops = 0, 0
+    R.satUsed = 0
     for p = 1, count do
         local page = pages[p]
         local frame = R.PageFrame(p)
@@ -2374,7 +2418,15 @@ function R.Layout()
             b:SetAttribute("spell2", holdSpell)
             b:SetAttribute("macro2", holdMacro)
             b:SetAttribute("macrotext2", autoName and ("/petautocasttoggle " .. autoName) or holdText)
-            R.HoldBadge(b, hold, size)
+            -- 3.9 : le second sort n'est plus une médaille sur le bouton, mais un petit bouton à part,
+            -- juste à l'extérieur de l'arc : on le touche directement (le maintien marche toujours).
+            if R.opts.fixed then
+                R.HoldBadge(b, nil)
+                R.Satellite(b, hold, size, x, y, frame, item.color or page.color, item.shape or cfg.shape,
+                    holdSpell, holdMacro, holdText)
+            else
+                R.HoldBadge(b, hold, size)
+            end
             b.hold = hold
             b.petSlot = petSlot
             b:SetAttribute("macrotext", text)
@@ -2403,6 +2455,8 @@ function R.Layout()
         end
     end
     for i = used + 1, #R.pool do R.pool[i]:Hide() end
+    for i = (R.satUsed or 0) + 1, #(R.sats or {}) do R.sats[i]:Hide() end
+    if R.arcGeom then R.arcGeom.sat = (R.satUsed or 0) > 0 and (itemSize * .56 + 6) or 0 end
     ring:SetAttribute("pops", pops)
     for k = pops + 1, #(R.flyPool or {}) do R.flyPool[k]:Hide() end
     for i = count + 1, #R.tabs do R.tabs[i]:Hide() end
@@ -2813,6 +2867,10 @@ function R.UpdateSpells()
             if b.holdFrame then pcall(R.HoldCooldown, b) end
         end
     end
+    for i = 1, R.satUsed or 0 do
+        local s = R.sats and R.sats[i]
+        if s then pcall(R.UpdateButton, s) end
+    end
     for _, pop in ipairs(R.flyPool or {}) do
         for _, btn in ipairs(pop.buttons) do
             if btn.spell or btn.petSlot or btn.hadSpell then pcall(R.UpdateButton, btn) end
@@ -2833,6 +2891,10 @@ function R.UpdateRange()
     for i = 1, R.used or 0 do
         local b = R.pool[i]
         if b then pcall(check, b) end
+    end
+    for i = 1, R.satUsed or 0 do
+        local s = R.sats and R.sats[i]
+        if s then pcall(check, s) end
     end
     for _, pop in ipairs(R.flyPool or {}) do
         if pop:IsShown() then
@@ -4653,7 +4715,7 @@ function Q.FollowPlace(i, n, size, gap)
     local ringScale = S.main:GetScale() or 1
     local myScale = Q.frame:GetScale() or 1
     -- Rayon dans les unités de l'arc, puis converti dans les nôtres.
-    local rArc = g.r + g.item / 2 + 10 + (g.label or 0)
+    local rArc = g.r + g.item / 2 + 10 + (g.label or 0) + (g.sat or 0)
     local r = rArc * ringScale / myScale + size / 2 + 4
     local from, to = g.from, g.to
     local span = from - to

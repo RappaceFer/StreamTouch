@@ -826,18 +826,77 @@ end
 -- Le guide RestedXP devient une bande large en haut de l'écran (entre le chat et le bouton Menu),
 -- les cadres du joueur, du familier et de la cible descendent en bas, au milieu.
 -- Les cadres ne sont placés qu'une fois (tu peux encore les déplacer) ; le guide, à chaque chargement.
+-- 3.9 : les étapes en cours côte à côte, en une rangée en haut de l'écran (au lieu d'une colonne).
+-- Astuce : la fenêtre RestedXP reçoit la largeur d'UNE colonne ; RestedXP calcule donc chaque case à la
+-- bonne hauteur, puis on pose les cases l'une à côté de l'autre. La liste du guide (en dessous) est
+-- rangée ; le titre du guide reste sous la rangée (il ouvre le choix du guide).
 function Sc.GuideTop()
-    if InCombatLockdown() or not Sc.Config().guideTop then return end
+    if Sc.rowBusy or not Sc.Config().guideTop then return end
     local rxp = _G.RXPFrame
-    if not rxp or not rxp.SetSize then return end
-    local W, H = UIParent:GetWidth(), UIParent:GetHeight()
-    local s = rxp:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    local width, height = W * .5, H * .22
+    local csf = rxp and rxp.CurrentStepFrame
+    if not (csf and csf.framePool) then return end
+    Sc.rowBusy = true
     pcall(function()
-        rxp:ClearAllPoints()
-        rxp:SetPoint("TOP", UIParent, "TOP", (W * .525 - W / 2) / s, -6 / s)
-        rxp:SetSize(width / s, height / s)
+        local list = {}
+        for i = 1, #csf.framePool do
+            local f = csf.framePool[i]
+            if f and f:IsShown() and (f:GetAlpha() or 0) > 0 and (f:GetHeight() or 0) > 4 then list[#list + 1] = f end
+        end
+        local n = math.max(1, #list)
+        local W = UIParent:GetWidth()
+        local s = rxp:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        local gap = 6
+        local col = math.floor(math.max(210, math.min(330, (W * .56) / n - gap)) / s)
+        -- Largeur d'une colonne : RestedXP recalculera ses cases à cette largeur.
+        if math.abs((rxp:GetWidth() or 0) - col) > 2 and not InCombatLockdown() then
+            rxp:SetWidth(col)
+            if csf.UpdateText then C_Timer.After(0, function() pcall(csf.UpdateText) end) end
+        end
+        -- La rangée.
+        local high = 0
+        for i, f in ipairs(list) do
+            f:ClearAllPoints()
+            f:SetPoint("TOPLEFT", csf, "TOPLEFT", (i - 1) * (col + gap), 0)
+            f:SetWidth(col)
+            high = math.max(high, f:GetHeight() or 0)
+        end
+        csf:SetHeight(math.max(10, high))
+        -- La liste du guide et son pied : rangés (le titre reste, pour changer de guide).
+        for _, part in ipairs({rxp.BottomFrame, rxp.Footer}) do
+            if part then
+                part:SetAlpha(0)
+                if part.EnableMouse and not InCombatLockdown() then pcall(part.EnableMouse, part, false) end
+            end
+        end
+        if not InCombatLockdown() then
+            rxp:SetHeight(30)
+            -- Place : la rangée centrée en haut (entre le chat et le bouton Menu), collée au bord.
+            local rowW = (n * (col + gap) - gap) * s
+            local left = W * .525 - rowW / 2
+            rxp:ClearAllPoints()
+            rxp:SetPoint("TOPLEFT", UIParent, "TOPLEFT", left / s, -(8 + high * s + 32) / s)
+        end
     end)
+    Sc.rowBusy = nil
+end
+function Sc.HookGuide()
+    if Sc.guideHooked then return end
+    local rxp = _G.RXPFrame
+    local csf = rxp and rxp.CurrentStepFrame
+    if not (csf and csf.UpdateText) then return end
+    Sc.guideHooked = true
+    hooksecurefunc(csf, "UpdateText", function() C_Timer.After(0, function() pcall(Sc.GuideTop) end) end)
+end
+-- Retour à la fenêtre normale de RestedXP (réglage coupé).
+function Sc.GuideNormal()
+    local rxp = _G.RXPFrame
+    if not rxp or InCombatLockdown() then return end
+    for _, part in ipairs({rxp.BottomFrame, rxp.Footer}) do
+        if part then part:SetAlpha(1) pcall(part.EnableMouse, part, true) end
+    end
+    rxp:SetSize(235, 125)
+    if rxp.CurrentStepFrame and rxp.CurrentStepFrame.UpdateText then pcall(rxp.CurrentStepFrame.UpdateText) end
+    Say("guide RestedXP remis en fenêtre : place-le où tu veux.")
 end
 function Sc.FramesBottom()
     local db = StreamingTouchDB
@@ -1082,8 +1141,8 @@ Sc.events:SetScript("OnEvent", function(_, event, arg)
         end
         C_Timer.After(.5, function() pcall(Sc.Layers) end)
         pcall(Sc.SessionStart)
-        C_Timer.After(2.5, function() pcall(Sc.FramesBottom) pcall(Sc.GuideTop) end)
-        C_Timer.After(6, function() pcall(Sc.GuideTop) end)
+        C_Timer.After(2.5, function() pcall(Sc.HookGuide) pcall(Sc.GuideTop) end)
+        C_Timer.After(6, function() pcall(Sc.HookGuide) pcall(Sc.GuideTop) end)
         C_Timer.After(2, function() pcall(Sc.Ammo) pcall(Sc.SessionOnMenu) end)
         if addon.spells and addon.spells.Layout then
             hooksecurefunc(addon.spells, "Layout", function() pcall(Sc.Ammo) end)
@@ -1128,7 +1187,9 @@ function Sc.Toggle(key)
     if key == "bags" and cfg.bags then pcall(Sc.PlaceBags) end
     if key == "procs" then pcall(Sc.Glows) end
     if key == "under" then pcall(Sc.Layers) end
-    if key == "guideTop" then pcall(Sc.GuideTop) end
+    if key == "guideTop" then
+        if Sc.Config().guideTop then pcall(Sc.HookGuide) pcall(Sc.GuideTop) else pcall(Sc.GuideNormal) end
+    end
     pcall(Sc.Apply, Sc.Fighting())
     Refresh()
 end
