@@ -32,6 +32,13 @@ function Sc.Config()
         db.scene.v35 = true
         db.scene.vignette = false
     end
+    -- 3.19 : RestedXP n'est plus touché du tout (ni rangée en haut, ni effacement en combat).
+    if not db.scene.v319 then
+        db.scene.v319 = true
+        db.scene.guideTop = false
+        db.scene.guide = false
+        Sc.guideReset = true
+    end
     if not db.scene.v301 then
         db.scene.v301 = true
         db.scene.bags = false
@@ -1264,7 +1271,14 @@ Sc.events:SetScript("OnEvent", function(_, event, arg)
         end
         C_Timer.After(.5, function() pcall(Sc.Layers) end)
         pcall(Sc.SessionStart)
-        C_Timer.After(2.5, function() pcall(Sc.HookGuide) pcall(Sc.GuideTop) end)
+        C_Timer.After(2.5, function()
+            if Sc.guideReset and not InCombatLockdown() then
+                Sc.guideReset = nil
+                pcall(Sc.GuideNormal)
+            end
+            pcall(Sc.HookGuide)
+            pcall(Sc.GuideTop)
+        end)
         C_Timer.After(6, function() pcall(Sc.HookGuide) pcall(Sc.GuideTop) end)
         C_Timer.After(2, function() pcall(Sc.Ammo) pcall(Sc.SessionOnMenu) end)
         if addon.spells and addon.spells.Layout then

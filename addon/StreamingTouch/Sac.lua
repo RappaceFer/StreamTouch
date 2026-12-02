@@ -130,7 +130,10 @@ function K.NewButton(n)
     b:SetSize(K.SIZE, K.SIZE)
     b:RegisterForClicks("AnyUp", "AnyDown")
     b:RegisterForDrag("LeftButton")
-    b:SetAttribute("type", "item")
+    -- 3.19 : un seul toucher ne fait rien (pas de vente par erreur). Double tap ou appui long (clic droit
+    -- dans StreamTouch) : l'objet est utilisé — vendu chez un marchand, équipé ailleurs, bu, mangé…
+    -- Pour le déplacer : le glisser.
+    b:SetAttribute("type2", "item")
     b.back = RoundBox(b, "BACKGROUND", 0, 9, 0)
     b.back:SetColor(.12, .13, .19, .95)
     b.edge = RoundBox(b, "BACKGROUND", 1, 9, 0)
@@ -521,9 +524,9 @@ for _, ev in ipairs({"PLAYER_LOGIN", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BAG_UP
 end
 K.events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
-        if not DB().sacBlizzV318 then
-            DB().sacBlizzV318 = true
-            DB().sacOff = true
+        if not DB().sacBackV319 then
+            DB().sacBackV319 = true
+            DB().sacOff = nil
         end
         K.Hook()
         C_Timer.After(1, function() if not InCombatLockdown() then K.Build() end end)
