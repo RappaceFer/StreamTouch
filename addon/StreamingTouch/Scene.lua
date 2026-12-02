@@ -933,19 +933,27 @@ function Sc.GuideHover()
     if Sc.hoverFrame then return end
     Sc.hoverFrame = CreateFrame("Frame")
     local wait = 0
-    Sc.hoverFrame:SetScript("OnUpdate", function(_, e)
-        wait = wait + e
-        if wait < .1 then return end
-        wait = 0
+    local function Over(f)
+        if not (f and f.IsVisible and f:IsVisible() and f.IsMouseOver) then return false end
+        local ok, over = pcall(f.IsMouseOver, f)
+        return ok and over == true
+    end
+    local function Tick()
         if not Sc.Config().guideTop then return end
         local rxp = _G.RXPFrame
         if not (rxp and rxp:IsVisible()) then return end
         local hot = false
         for _, f in ipairs(Sc.rowList or {}) do
-            if f:IsVisible() and MouseIsOver(f) then hot = true break end
+            if Over(f) then hot = true break end
         end
-        if not hot and rxp.GuideName and rxp.GuideName:IsVisible() and MouseIsOver(rxp.GuideName) then hot = Sc.guideHot end
+        if not hot and Sc.guideHot and Over(rxp.GuideName) then hot = true end
         Sc.GuideSkin(hot)
+    end
+    Sc.hoverFrame:SetScript("OnUpdate", function(_, e)
+        wait = wait + e
+        if wait < .12 then return end
+        wait = 0
+        pcall(Tick)
     end)
 end
 function Sc.HookGuide()

@@ -1140,6 +1140,51 @@ function R.HoldBadge(b, hold, size)
     -- L'infobulle du maintien se cale sur la médaille.
     b.holdBadge = f.icon
 end
+-- La médaille de chaque bouton : on essaie plusieurs places sur le bord (en haut à droite d'abord) et on
+-- garde celle qui permet la plus grande médaille sans toucher aucun autre bouton.
+local FIT_ANGLES = {45, 90, 135, 0, 180, -45, -135, -90}
+function R.FitBadges()
+    if not R.pool then return end
+    local list = {}
+    for i = 1, R.used or 0 do
+        local o = R.pool[i]
+        if o and o:IsShown() then
+            local x, y = o:GetCenter()
+            if x then list[#list + 1] = {b = o, x = x, y = y, r = (o:GetWidth() or 40) / 2} end
+        end
+    end
+    for _, e in ipairs(list) do
+        local f = e.b.holdFrame
+        if f and f:IsShown() and e.b.hold then
+            local size = e.r * 2
+            local want = size * .68
+            local best, bestSide, bestX, bestY = nil, -1, 0, 0
+            for k, deg in ipairs(FIT_ANGLES) do
+                local a = math.rad(deg)
+                local dx, dy = math.cos(a) * e.r * .74, math.sin(a) * e.r * .74
+                local cx, cy = e.x + dx, e.y + dy
+                local room = want
+                for _, o in ipairs(list) do
+                    if o ~= e then
+                        local dist = math.sqrt((cx - o.x) ^ 2 + (cy - o.y) ^ 2)
+                        -- rayon de la médaille = (side + 7) / 2, et 3 px d'air.
+                        room = math.min(room, 2 * (dist - o.r - 3) - 7)
+                    end
+                end
+                -- En haut à droite gardé s'il est presque aussi bon que le meilleur.
+                local score = room + (k == 1 and want * .12 or 0)
+                if score > bestSide then best, bestSide, bestX, bestY = deg, score, dx, dy end
+            end
+            local side = math.max(20, math.min(want, bestSide))
+            f:SetSize(side + 7, side + 7)
+            f.out:SetSize(side + 7, side + 7)
+            f.rim:SetSize(side + 3, side + 3)
+            f.icon:SetSize(side, side)
+            f:ClearAllPoints()
+            f:SetPoint("CENTER", e.b, "CENTER", bestX, bestY)
+        end
+    end
+end
 function R.HoldCooldown(b)
     local f = b.holdFrame
     if not f or not f:IsShown() then return end
@@ -2573,11 +2618,7 @@ function R.Layout()
             b:SetAttribute("macrotext2", autoName and ("/petautocasttoggle " .. autoName) or holdText)
             -- 3.9 : le second sort n'est plus une médaille sur le bouton, mais un petit bouton à part,
             -- juste à l'extérieur de l'arc : on le touche directement (le maintien marche toujours).
-            if R.opts.fixed then
-                R.HoldBadge(b, nil)
-            else
-                R.HoldBadge(b, hold, size)
-            end
+            R.HoldBadge(b, hold, size)
             b.hold = hold
             b.petSlot = petSlot
             b:SetAttribute("macrotext", text)
@@ -2594,7 +2635,12 @@ function R.Layout()
             b.name = label
             R.Paint(b, size, icon, item.color or page.color, item.shape or cfg.shape, cfg.labels and label or "")
             -- 3.10 : le second sort partage le bouton (65 % / 35 %).
-            if R.opts.fixed then pcall(R.Split, b, hold, size, holdSpell) end
+            -- 3.13 : boutons ronds ; le second sort est une médaille ronde posée sur le bord, la plus grande
+            -- possible sans toucher les boutons voisins (calculé une fois tout l'arc posé).
+            if R.opts.fixed and hold and not R.fitPending then
+                R.fitPending = true
+                C_Timer.After(0, function() R.fitPending = nil pcall(R.FitBadges) end)
+            end
             if item.a == "FLYOUT" or item.a == "PETBAR" or item.a == "GROUP" then
                 pops = pops + 1
                 R.FillPop(pops, b, item, frame, size, x, item.color or page.color, item.shape or cfg.shape)

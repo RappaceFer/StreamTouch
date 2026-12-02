@@ -552,3 +552,29 @@ events:SetScript("OnEvent", function(_, event)
         C_Timer.After(0, Settle)
     end
 end)
+
+
+-- StreamingTouch : carnet d'erreurs. Les erreurs de l'addon sont notées (30 au plus) dans ses réglages
+-- sauvegardés, pour pouvoir les lire depuis le PC après un /reload.
+pcall(function()
+    local prev = geterrorhandler and geterrorhandler()
+    if not (prev and seterrorhandler) then return end
+    seterrorhandler(function(msg, ...)
+        pcall(function()
+            local text = tostring(msg)
+            if text:find("StreamingTouch") then
+                local db = _G.StreamingTouchDB
+                if type(db) == "table" then
+                    db.errs = db.errs or {}
+                    local stack = debugstack and debugstack(3, 6, 0) or ""
+                    local line = date("%H:%M:%S") .. " " .. text .. " | " .. stack
+                    if db.errs[#db.errs] ~= line then
+                        table.insert(db.errs, line)
+                        while #db.errs > 30 do table.remove(db.errs, 1) end
+                    end
+                end
+            end
+        end)
+        return prev(msg, ...)
+    end)
+end)
