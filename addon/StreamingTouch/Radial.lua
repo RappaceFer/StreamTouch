@@ -929,10 +929,10 @@ function R.HoldBadge(b, hold, size)
         if b.holdOut then b.holdOut:Hide() end
     end
     local f = b.holdFrame
-    local side = math.max(20, (size or 50) * .48)
+    local side = math.max(24, (size or 50) * .6)
     f:SetSize(side + 7, side + 7)
     f:ClearAllPoints()
-    f:SetPoint("CENTER", b, "TOPRIGHT", -side * .22, -side * .22)
+    f:SetPoint("CENTER", b, "TOPRIGHT", -side * .1, -side * .1)
     f.out:SetSize(side + 7, side + 7)
     f.rim:SetSize(side + 3, side + 3)
     f.icon:SetSize(side, side)

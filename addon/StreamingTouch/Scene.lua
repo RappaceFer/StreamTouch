@@ -21,7 +21,7 @@ end
 
 Sc.DEFAULT = {on = true, delay = 3, chat = true, guide = true, quests = true, minimap = false,
     meterPeace = true, vignette = true, procs = true, bags = false, under = true, keepStep = true, recap = true, wave = true,
-    petAlert = true, aspectAlert = true, ammo = true, session = true}
+    petAlert = true, aspectAlert = true, ammo = true, session = true, guideTop = true}
 
 function Sc.Config()
     local db = DB()
@@ -822,6 +822,39 @@ function Sc.Companion()
     if Sc.fight then pcall(Sc.AspectCheck, true) end
 end
 
+-- ===== 3.8 : disposition « guide en haut, personnages en bas » ===================================
+-- Le guide RestedXP devient une bande large en haut de l'écran (entre le chat et le bouton Menu),
+-- les cadres du joueur, du familier et de la cible descendent en bas, au milieu.
+-- Les cadres ne sont placés qu'une fois (tu peux encore les déplacer) ; le guide, à chaque chargement.
+function Sc.GuideTop()
+    if InCombatLockdown() or not Sc.Config().guideTop then return end
+    local rxp = _G.RXPFrame
+    if not rxp or not rxp.SetSize then return end
+    local W, H = UIParent:GetWidth(), UIParent:GetHeight()
+    local s = rxp:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local width, height = W * .5, H * .22
+    pcall(function()
+        rxp:ClearAllPoints()
+        rxp:SetPoint("TOP", UIParent, "TOP", (W * .525 - W / 2) / s, -6 / s)
+        rxp:SetSize(width / s, height / s)
+    end)
+end
+function Sc.FramesBottom()
+    local db = StreamingTouchDB
+    if not db or (db.scene and db.scene.framesBottomV1) then return end
+    local C = addon.cadres
+    if not (C and C.Config) or InCombatLockdown() then return end
+    local W, H = UIParent:GetWidth(), UIParent:GetHeight()
+    local spots = {player = {.42, .15}, pet = {.30, .15}, target = {.60, .15}, targettarget = {.60, .26}}
+    local cfg = C.Config()
+    for key, p in pairs(spots) do
+        cfg.units[key] = cfg.units[key] or {}
+        cfg.units[key].pos = {x = W * p[1], y = H * p[2]}
+        if C.Place then pcall(C.Place, key) end
+    end
+    Sc.Config().framesBottomV1 = true
+end
+
 -- ===== Sacs : jamais sous l'arc de sorts ======================================================
 -- Après que le jeu a placé les sacs, s'ils mordent sur l'arc (ou la barre « Divers »), on les décale
 -- vers la gauche, juste ce qu'il faut. Hors combat seulement (fenêtres du jeu).
@@ -1049,6 +1082,8 @@ Sc.events:SetScript("OnEvent", function(_, event, arg)
         end
         C_Timer.After(.5, function() pcall(Sc.Layers) end)
         pcall(Sc.SessionStart)
+        C_Timer.After(2.5, function() pcall(Sc.FramesBottom) pcall(Sc.GuideTop) end)
+        C_Timer.After(6, function() pcall(Sc.GuideTop) end)
         C_Timer.After(2, function() pcall(Sc.Ammo) pcall(Sc.SessionOnMenu) end)
         if addon.spells and addon.spells.Layout then
             hooksecurefunc(addon.spells, "Layout", function() pcall(Sc.Ammo) end)
@@ -1066,6 +1101,7 @@ Sc.events:SetScript("OnEvent", function(_, event, arg)
     elseif event == "UNIT_INVENTORY_CHANGED" or event == "BAG_UPDATE_DELAYED" then
         pcall(Sc.Ammo)
     elseif event == "PLAYER_ENTERING_WORLD" then
+        C_Timer.After(3, function() pcall(Sc.GuideTop) end)
         Sc.fight = nil
         C_Timer.After(1, function() pcall(Sc.Apply, Sc.Fighting()) end)
     elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_TARGET_CHANGED" then
@@ -1092,6 +1128,7 @@ function Sc.Toggle(key)
     if key == "bags" and cfg.bags then pcall(Sc.PlaceBags) end
     if key == "procs" then pcall(Sc.Glows) end
     if key == "under" then pcall(Sc.Layers) end
+    if key == "guideTop" then pcall(Sc.GuideTop) end
     pcall(Sc.Apply, Sc.Fighting())
     Refresh()
 end
@@ -1168,6 +1205,7 @@ function Sc.BuildSettings(page, G)
 
     Toggle("ammo", "Munitions sur Tir", 0, -322, 250, "Interface\\Icons\\INV_Ammo_Arrow_02")
     Toggle("session", "XP par heure (menu rond)", 256, -322, 260, "Interface\\Icons\\INV_Misc_PocketWatch_01")
+    Toggle("guideTop", "Guide en haut", 522, -322, 146, "Interface\\Icons\\INV_Misc_Book_09")
 
     Section(s, "Thème de l'interface", 0, -362, 668)
     s.themes = {}
