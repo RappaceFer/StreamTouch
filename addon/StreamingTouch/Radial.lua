@@ -882,16 +882,23 @@ function R.HoldIcon(hold)
     end
     return I(hold.icon) or I("INV_Misc_Note_01")
 end
--- 3.11 : boutons ovales. Sur l'arc, chaque bouton est un ovale debout. Quand il a un second sort
--- (le maintien), un trait doré oblique coupe le haut de l'ovale : en dessous le sort principal (environ 65 %),
--- au-dessus, sur fond sombre, une petite icône ronde du second sort avec ses secondes de recharge (35 %).
-local OVAL_W = .82
+-- 3.12 : boutons ovales (un poil plus étroits). Quand il y a un second sort, un trait doré oblique coupe
+-- le haut de l'ovale : en dessous le sort principal (65 %), au-dessus le second sort qui remplit toute sa part
+-- (35 %). Chaque partie montre ses propres secondes de recharge, au milieu de sa part.
+local OVAL_W = .74
+local function MainCountdown(b, x, y)
+    local cd = b.cooldown
+    local ok, fs = pcall(function() return cd.GetCountdownFontString and cd:GetCountdownFontString() end)
+    if ok and fs then
+        fs:ClearAllPoints()
+        fs:SetPoint("CENTER", b, "CENTER", x, y)
+    end
+end
 function R.Split(b, hold, size, holdSpell)
     local th = addon.Theme()
     local edge = b.rim:IsShown() and math.max(2, math.floor(size / (th.rimThin or 16))) or 0
     local W, H = math.floor(size * OVAL_W + .5), size
     local iw, ih = W - 2 * edge, H - 2 * edge
-    -- L'ovale : tout ce qui était rond s'étire (chaque masque suit sa texture).
     b.rim:SetSize(W, H)
     b.glow:SetSize(W + 12, H + 12)
     if b.shadow then b.shadow:SetSize(W + 4, H + 4) end
@@ -910,34 +917,30 @@ function R.Split(b, hold, size, holdSpell)
             b.capPlate:Hide()
             b.capLine:Hide()
             b.capIcon:Hide()
-            b.capRim:Hide()
             b.splitCD:Hide()
         end
+        MainCountdown(b, 0, 0)
         b.splitOn, b.splitSpell, b.splitItem = nil, nil, nil
         return
     end
     if not b.capPlate then
         b.ovalMask = b:CreateMaskTexture()
         b.ovalMask:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        b.halfMask = b:CreateMaskTexture()
+        b.halfMask:SetTexture(WHITE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         b.capPlate = b:CreateTexture(nil, "ARTWORK", nil, 2)
         b.capPlate:SetTexture(WHITE)
-        b.capPlate:SetVertexColor(.05, .055, .09, .94)
+        b.capPlate:SetVertexColor(.05, .055, .09, 1)
         b.capPlate:AddMaskTexture(b.ovalMask)
+        b.capIcon = b:CreateTexture(nil, "ARTWORK", nil, 3)
+        b.capIcon:AddMaskTexture(b.ovalMask)
         b.capLine = b:CreateTexture(nil, "ARTWORK", nil, 5)
         b.capLine:SetTexture(WHITE)
         b.capLine:SetVertexColor(1, .86, .5, 1)
         b.capLine:AddMaskTexture(b.ovalMask)
-        b.capRim = b:CreateTexture(nil, "ARTWORK", nil, 3)
-        b.capRim:SetTexture(WHITE)
-        b.capRim:SetVertexColor(1, .86, .5, .9)
-        b.capIcon = b:CreateTexture(nil, "ARTWORK", nil, 4)
-        b.capIcon:SetTexCoord(.08, .92, .08, .92)
-        for _, tex in ipairs({b.capRim, b.capIcon}) do
-            local m = b:CreateMaskTexture()
-            m:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-            m:SetAllPoints(tex)
-            tex:AddMaskTexture(m)
-        end
+        -- Le second sort ne déborde pas sous le trait : un masque tourné (sinon, l'icône elle-même tourne).
+        b.halfOK = b.halfMask.SetRotation and pcall(b.halfMask.SetRotation, b.halfMask, 0)
+        if b.halfOK then b.capIcon:AddMaskTexture(b.halfMask) end
         b.splitCD = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
         if b.splitCD.SetDrawSwipe then b.splitCD:SetDrawSwipe(false) end
         if b.splitCD.SetDrawEdge then b.splitCD:SetDrawEdge(false) end
@@ -945,16 +948,19 @@ function R.Split(b, hold, size, holdSpell)
         if b.splitCD.SetHideCountdownNumbers then b.splitCD:SetHideCountdownNumbers(false) end
         if not R.holdFont and CreateFont then
             R.holdFont = CreateFont("StreamingTouchHoldFont")
-            R.holdFont:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 13, "THICKOUTLINE")
+            R.holdFont:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 14, "THICKOUTLINE")
             R.holdFont:SetTextColor(1, .95, .8)
         end
         if R.holdFont and b.splitCD.SetCountdownFont then pcall(b.splitCD.SetCountdownFont, b.splitCD, "StreamingTouchHoldFont") end
+        b.splitAnchor = CreateFrame("Frame", nil, b)
     end
+    if b.capRim then b.capRim:Hide() end
     b.ovalMask:ClearAllPoints()
     b.ovalMask:SetAllPoints(b.icon)
-    -- Le trait : oblique (35°), monte vers la droite ; la part du haut, côté gauche, fait environ 35 %.
+    -- Le trait : oblique (35°), il monte vers la droite ; la part du haut fait environ 35 %.
     local theta = math.rad(35)
     local nx, ny = -math.sin(theta), math.cos(theta)
+    local tx, ty = math.cos(theta), math.sin(theta)
     local ra, rb = iw / 2, ih / 2
     local reach = math.sqrt((ra * nx) ^ 2 + (rb * ny) ^ 2)
     local d = .24 * reach
@@ -967,26 +973,50 @@ function R.Split(b, hold, size, holdSpell)
     b.capPlate:Show()
     b.capLine:ClearAllPoints()
     b.capLine:SetPoint("CENTER", b, "CENTER", qx, qy)
-    b.capLine:SetSize(big, math.max(1.5, size / 28))
+    b.capLine:SetSize(big, math.max(1.5, size / 26))
     if b.capLine.SetRotation then b.capLine:SetRotation(theta) end
     b.capLine:Show()
-    -- La petite icône ronde du second sort, au milieu de la part du haut.
+    -- Longueur du trait dans l'ovale (pour bien remplir la part du haut).
+    local A = (tx / ra) ^ 2 + (ty / rb) ^ 2
+    local B = 2 * (qx * tx / ra ^ 2 + qy * ty / rb ^ 2)
+    local C = (qx / ra) ^ 2 + (qy / rb) ^ 2 - 1
+    local disc = math.max(0, B * B - 4 * A * C)
+    local chord = math.sqrt(disc) / A
     local depth = reach - d
-    local side = math.max(12, math.min(depth * .86, size * .36))
-    local cx, cy = qx + nx * depth * .5, qy + ny * depth * .5
-    b.capRim:ClearAllPoints()
-    b.capRim:SetPoint("CENTER", b, "CENTER", cx, cy)
-    b.capRim:SetSize(side + 2, side + 2)
-    b.capRim:Show()
+    local cx, cy = qx + nx * depth * .45, qy + ny * depth * .45
     b.capIcon:ClearAllPoints()
-    b.capIcon:SetPoint("CENTER", b, "CENTER", cx, cy)
-    b.capIcon:SetSize(side, side)
     b.capIcon:SetTexture(R.HoldIcon(hold))
+    if b.halfOK then
+        -- L'icône du second sort, droite, remplit toute la part du haut ; le masque tourné la coupe au trait.
+        b.halfMask:ClearAllPoints()
+        b.halfMask:SetPoint("CENTER", b, "CENTER", qx + nx * big / 2, qy + ny * big / 2)
+        b.halfMask:SetSize(big, big)
+        b.halfMask:SetRotation(theta)
+        local side = math.min(ih, math.max(depth * 1.6, chord * .85))
+        b.capIcon:SetPoint("CENTER", b, "CENTER", cx, cy)
+        b.capIcon:SetSize(side, side)
+        b.capIcon:SetTexCoord(.08, .92, .08, .92)
+        b.capIcon:SetRotation(0)
+    else
+        -- Sans masque tournant : un bandeau tourné posé sur le trait.
+        b.capIcon:SetPoint("CENTER", b, "CENTER", qx + nx * depth / 2, qy + ny * depth / 2)
+        b.capIcon:SetSize(chord, depth)
+        local r = depth / chord * .42
+        b.capIcon:SetTexCoord(.08, .92, .5 - r, .5 + r)
+        if b.capIcon.SetRotation then b.capIcon:SetRotation(theta) end
+    end
     b.capIcon:Show()
+    -- Les secondes : celles du second sort au milieu de sa part, celles du principal au milieu de la sienne.
+    local hs = math.max(16, depth * .9)
+    b.splitAnchor:ClearAllPoints()
+    b.splitAnchor:SetPoint("CENTER", b, "CENTER", cx, cy)
+    b.splitAnchor:SetSize(hs, hs)
     b.splitCD:ClearAllPoints()
-    b.splitCD:SetAllPoints(b.capIcon)
+    b.splitCD:SetAllPoints(b.splitAnchor)
     b.splitCD:SetFrameLevel(b.cooldown:GetFrameLevel() + 2)
     b.splitCD:Show()
+    local m = (d - reach) / 2
+    MainCountdown(b, nx * m, ny * m)
     b.splitOn = true
     b.splitSpell = holdSpell
     b.splitItem = hold.a == "ITEM" and hold.item or nil

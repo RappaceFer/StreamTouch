@@ -70,7 +70,7 @@ Sc.GROUPS = {
         local rxp = _G.RXPFrame
         -- Garder l'étape en cours : seule la liste des étapes, le titre du guide et le pied s'effacent ;
         -- la case « Étape n » (ce qu'il faut faire maintenant) reste à sa place.
-        if rxp and Sc.Config().keepStep and rxp.CurrentStepFrame and rxp.CurrentStepFrame:IsShown() then
+        if rxp and Sc.Config().keepStep and not Sc.Config().guideTop and rxp.CurrentStepFrame and rxp.CurrentStepFrame:IsShown() then
             Add(list, rxp.BottomFrame)
             Add(list, rxp.GuideName)
             Add(list, rxp.Footer)
@@ -845,12 +845,15 @@ function Sc.GuideTop()
         local n = math.max(1, #list)
         local W = UIParent:GetWidth()
         local s = rxp:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        local k = Sc.GUIDE_K
+        if math.abs((csf:GetScale() or 1) - k) > .001 then csf:SetScale(k) end
         local gap = 6
-        local col = math.floor(math.max(210, math.min(320, (W * .5) / n - gap)) / s)
+        local col = math.floor(math.max(175, math.min(255, (W * .42) / n - gap)) / (s * k))
+        Sc.rowList = list
         -- Largeur d'une colonne : RestedXP recalculera ses cases à cette largeur (une seule fois par nombre de cases).
         if Sc.rowCol ~= col and not InCombatLockdown() then
             Sc.rowCol = col
-            rxp:SetWidth(col)
+            rxp:SetWidth(col * k)
             if csf.UpdateText then C_Timer.After(0, function() pcall(csf.UpdateText) end) end
         end
         -- La rangée.
@@ -878,17 +881,72 @@ function Sc.GuideTop()
         if not InCombatLockdown() then
             if math.abs((rxp:GetHeight() or 0) - 30) > 1 then rxp:SetHeight(30) end
             -- Place : la rangée centrée en haut (entre le chat et le bouton Menu), collée au bord.
-            local rowW = (n * (col + gap) - gap) * s
+            local rowW = (n * (col + gap) - gap) * s * k
             local left = math.floor(W * .51 - rowW / 2 + .5)
-            local top = math.floor(8 + high * s + 32 + .5)
+            local top = math.floor(8 + high * s * k + 32 + .5)
             if Sc.rowLeft ~= left or Sc.rowTop ~= top then
                 Sc.rowLeft, Sc.rowTop = left, top
                 rxp:ClearAllPoints()
                 rxp:SetPoint("TOPLEFT", UIParent, "TOPLEFT", left / s, -top / s)
             end
         end
+        Sc.GuideSkin(Sc.guideHot, true)
     end)
     Sc.rowBusy = nil
+end
+-- Transparent et sans cadre au repos ; le doigt (ou la souris) dessus : fond sombre, liseré doré, tout net.
+Sc.GUIDE_K = .82
+local function Shadow(frame)
+    if not frame or not frame.GetRegions then return end
+    for _, r in ipairs({frame:GetRegions()}) do
+        if r.GetObjectType and r:GetObjectType() == "FontString" and r.SetShadowOffset then
+            r:SetShadowColor(0, 0, 0, 1)
+            r:SetShadowOffset(1, -1)
+        end
+    end
+end
+function Sc.GuideSkin(hot, force)
+    local rxp = _G.RXPFrame
+    local csf = rxp and rxp.CurrentStepFrame
+    if not (csf and csf.framePool) then return end
+    if hot == Sc.guideHot and not force then return end
+    Sc.guideHot = hot
+    for _, f in ipairs(csf.framePool) do
+        for _, box in ipairs({f, f.number}) do
+            if box and box.SetBackdropColor then
+                if hot then
+                    pcall(box.SetBackdropColor, box, .04, .045, .07, .86)
+                    pcall(box.SetBackdropBorderColor, box, 1, .82, .45, .95)
+                else
+                    pcall(box.SetBackdropColor, box, 0, 0, 0, 0)
+                    pcall(box.SetBackdropBorderColor, box, 0, 0, 0, 0)
+                end
+            end
+        end
+        if f.number then Shadow(f.number) end
+        for _, el in ipairs(f.elements or {}) do Shadow(el) end
+    end
+    csf:SetAlpha(hot and 1 or .8)
+    if rxp.GuideName then rxp.GuideName:SetAlpha(hot and 1 or 0) end
+end
+function Sc.GuideHover()
+    if Sc.hoverFrame then return end
+    Sc.hoverFrame = CreateFrame("Frame")
+    local wait = 0
+    Sc.hoverFrame:SetScript("OnUpdate", function(_, e)
+        wait = wait + e
+        if wait < .1 then return end
+        wait = 0
+        if not Sc.Config().guideTop then return end
+        local rxp = _G.RXPFrame
+        if not (rxp and rxp:IsVisible()) then return end
+        local hot = false
+        for _, f in ipairs(Sc.rowList or {}) do
+            if f:IsVisible() and MouseIsOver(f) then hot = true break end
+        end
+        if not hot and rxp.GuideName and rxp.GuideName:IsVisible() and MouseIsOver(rxp.GuideName) then hot = Sc.guideHot end
+        Sc.GuideSkin(hot)
+    end)
 end
 function Sc.HookGuide()
     if Sc.guideHooked then return end
@@ -896,6 +954,7 @@ function Sc.HookGuide()
     local csf = rxp and rxp.CurrentStepFrame
     if not (csf and csf.UpdateText) then return end
     Sc.guideHooked = true
+    Sc.GuideHover()
     -- Tout de suite après RestedXP (même image) : on ne voit jamais la colonne d'origine.
     hooksecurefunc(csf, "UpdateText", function() pcall(Sc.GuideTop) end)
 end
@@ -907,6 +966,15 @@ function Sc.GuideNormal()
         if part then part:SetAlpha(1) pcall(part.EnableMouse, part, true) end
     end
     Sc.rowCol, Sc.rowLeft, Sc.rowTop = nil, nil, nil
+    local csf = rxp.CurrentStepFrame
+    if csf then
+        csf:SetScale(1)
+        csf:SetAlpha(1)
+        -- RestedXP repeint ses cadres d'origine à la prochaine mise à jour.
+        for _, f in ipairs(csf.framePool or {}) do f.theme = nil end
+    end
+    if rxp.GuideName then rxp.GuideName:SetAlpha(1) end
+    Sc.guideHot = nil
     rxp:SetSize(235, 125)
     if rxp.CurrentStepFrame and rxp.CurrentStepFrame.UpdateText then pcall(rxp.CurrentStepFrame.UpdateText) end
     Say("guide RestedXP remis en fenêtre : place-le où tu veux.")
