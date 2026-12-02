@@ -125,15 +125,60 @@ local function QualityColor(q)
     end
 end
 
+-- 3.20 : chaque case est une vraie case de sac du jeu (le modèle de Blizzard), rangée sous un cadre
+-- qui porte le numéro du sac. Les clics sont donc EXACTEMENT ceux des sacs du jeu : clic = prendre /
+-- poser, clic droit = utiliser / équiper / vendre chez le marchand, Maj-clic = lien, glisser = déplacer.
+-- Seul l'habillage est le nôtre.
+function K.BagParent(bag)
+    K.parents = K.parents or {}
+    local p = K.parents[bag]
+    if not p then
+        p = CreateFrame("Frame", nil, K.grid)
+        p:SetID(bag)
+        p:SetAllPoints(K.grid)
+        K.parents[bag] = p
+    end
+    return p
+end
+local BLIZZ_ART = {"IconBorder", "IconOverlay", "IconOverlay2", "NewItemTexture", "BattlepayItemTexture", "flash",
+    "JunkIcon", "UpgradeIcon", "Count", "searchOverlay", "ExtendedSlot", "ItemContextOverlay", "BagIndicator",
+    "IconQuestTexture", "Stock", "Cooldown"}
+local function BlizzButton(n)
+    local name = "StreamingTouchSacCase" .. n
+    local parent = K.BagParent(0)
+    local template = "ContainerFrameItemButtonTemplate"
+    for _, kind in ipairs({"ItemButton", "Button"}) do
+        local ok, b = pcall(CreateFrame, kind, name, parent, template)
+        if ok and b then
+            for _, key in ipairs(BLIZZ_ART) do
+                local r = b[key] or _G[name .. key]
+                if r and r.SetAlpha then pcall(r.SetAlpha, r, 0) end
+            end
+            local icon = b.icon or _G[name .. "IconTexture"]
+            if icon then icon:SetAlpha(0) end
+            local nt = b.GetNormalTexture and b:GetNormalTexture()
+            if nt then nt:SetAlpha(0) end
+            local count = _G[name .. "Count"]
+            if count then count:SetAlpha(0) end
+            b.stBlizz = true
+            return b
+        end
+    end
+end
 function K.NewButton(n)
-    local b = CreateFrame("Button", "StreamingTouchSacCase" .. n, K.grid, "SecureActionButtonTemplate")
+    local b = BlizzButton(n)
+    if not b then
+        b = CreateFrame("Button", "StreamingTouchSacCase" .. n, K.grid, "SecureActionButtonTemplate")
+        b:RegisterForClicks("AnyUp")
+        b:RegisterForDrag("LeftButton")
+        b:SetAttribute("type2", "item")
+        b:SetScript("OnEnter", function(self) K.Tip(self) end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() if ShoppingTooltip1 then ShoppingTooltip1:Hide() end end)
+        b:SetScript("OnDragStart", function(self) K.Pickup(self) end)
+        b:SetScript("OnReceiveDrag", function(self) K.Pickup(self) end)
+        b:HookScript("OnClick", function(self, button) if button == "LeftButton" then K.Pickup(self) end end)
+    end
     b:SetSize(K.SIZE, K.SIZE)
-    b:RegisterForClicks("AnyUp", "AnyDown")
-    b:RegisterForDrag("LeftButton")
-    -- 3.19 : un seul toucher ne fait rien (pas de vente par erreur). Double tap ou appui long (clic droit
-    -- dans StreamTouch) : l'objet est utilisé — vendu chez un marchand, équipé ailleurs, bu, mangé…
-    -- Pour le déplacer : le glisser.
-    b:SetAttribute("type2", "item")
     b.back = RoundBox(b, "BACKGROUND", 0, 9, 0)
     b.back:SetColor(.12, .13, .19, .95)
     b.edge = RoundBox(b, "BACKGROUND", 1, 9, 0)
@@ -162,10 +207,6 @@ function K.NewButton(n)
     b.hl:SetTexture(WHITE)
     b.hl:SetVertexColor(1, .9, .6, .14)
     b.hl:SetAllPoints(b.icon)
-    b:SetScript("OnEnter", function(self) K.Tip(self) end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() if ShoppingTooltip1 then ShoppingTooltip1:Hide() end end)
-    b:SetScript("OnDragStart", function(self) K.Pickup(self) end)
-    b:SetScript("OnReceiveDrag", function(self) K.Pickup(self) end)
     b:HookScript("OnMouseDown", function(self) self.icon:SetVertexColor(.6, .6, .6) end)
     b:HookScript("OnMouseUp", function(self) K.Tint(self) end)
     K.buttons[n] = b
@@ -357,9 +398,14 @@ function K.Layout()
                 n = n + 1
                 local b = K.buttons[n] or K.NewButton(n)
                 b.bag, b.slot = bag, slot
-                b:SetAttribute("item", bag .. " " .. slot)
+                if b.stBlizz then
+                    b:SetParent(K.BagParent(bag))
+                    b:SetID(slot)
+                else
+                    b:SetAttribute("item", bag .. " " .. slot)
+                end
                 b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", ((n - 1) % cols) * step, -math.floor((n - 1) / cols) * step)
+                b:SetPoint("TOPLEFT", K.grid, "TOPLEFT", ((n - 1) % cols) * step, -math.floor((n - 1) / cols) * step)
                 b:Show()
                 K.Paint(b)
             end
