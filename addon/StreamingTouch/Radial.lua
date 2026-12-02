@@ -51,6 +51,36 @@ function addon.AutoCast(btn, name, id)
     btn:SetAttribute("macrotext", "/targetenemy [noharm][dead]\n/cast " .. name)
 end
 
+-- 3.15 : pareil pour le familier. « Attaque » et ses sorts offensifs (Griffe, Morsure, Grondement…) :
+-- sans cible ennemie vivante, on prend d'abord l'ennemi le plus proche, puis le familier part.
+local PET_HARM = {16827, 17253, 2649, 24423, 24844, 24640, 7371, 26090, 24450, 35387, 24604, 34889, 50256}
+local petHarmNames
+local function PetHarmful(name)
+    if not petHarmNames then
+        petHarmNames = {}
+        for _, id in ipairs(PET_HARM) do
+            local n = SpellName(id)
+            if n then petHarmNames[n] = true end
+        end
+    end
+    return petHarmNames[name] or Harmful(name)
+end
+function addon.PetAuto(btn, slot)
+    if (StreamingTouchDB or {}).autoTargetOff or not slot then return end
+    local pe = R.PetBar and R.PetBar()[slot]
+    if not pe then return end
+    local line
+    if pe.token == "PET_ACTION_ATTACK" then
+        line = "/petattack"
+    elseif not pe.token and type(pe.name) == "string" and pe.name ~= "" and PetHarmful(pe.name) then
+        line = "/cast " .. pe.name
+    end
+    if not line then return end
+    btn:SetAttribute("type", "macro")
+    btn:SetAttribute("macro", nil)
+    btn:SetAttribute("macrotext", "/targetenemy [noharm][dead]\n" .. line)
+end
+
 R.COLORS = {
     {"or", "Or", 1, .82, .32}, {"bleu", "Bleu", .32, .62, 1}, {"rouge", "Rouge", 1, .32, .32},
     {"vert", "Vert", .38, .9, .45}, {"violet", "Violet", .72, .47, 1}, {"orange", "Orange", 1, .56, .16},
@@ -1950,6 +1980,7 @@ function R.FillPop(k, b, item, parent, size, x, color, shape)
         btn:SetAttribute("macrotext", e.text)
         btn:SetAttribute("macro", e.macro)
         if btn.spell then addon.AutoCast(btn, btn.spell, btn.spellID) end
+        if e.pet then addon.PetAuto(btn, e.pet.slot) end
         -- Au maintien : le lancement automatique du familier, sinon le second sort de la case (sous-menu).
         local hold = not auto and e.hold and R.Known(e.hold) and e.hold or nil
         local holdSpell = hold and hold.a == "SPELL" and (SpellName(hold.spell) or hold.name) or nil
@@ -2616,6 +2647,7 @@ function R.Layout()
             b.petSlot = petSlot
             b:SetAttribute("macrotext", text)
             b:SetAttribute("macro", macro)
+            if petSlot then addon.PetAuto(b, petSlot) end
             if spell and not petSlot then
                 addon.AutoCast(b, spell, (item.a == "SPELL" and type(item.spell) == "number") and item.spell or nil)
             end
@@ -4834,6 +4866,7 @@ function Q.FillPop(k, b, item, size)
             btn:SetAttribute("action", e.pet.slot)
             btn:SetAttribute("spell", nil)
             btn.spell, btn.spellID, btn.petSlot = nil, nil, e.pet.slot
+            addon.PetAuto(btn, e.pet.slot)
         elseif e.text or e.macro then
             -- Nourriture, potion, macro… : comme sur la barre.
             btn:SetAttribute("type", "macro")
@@ -4980,6 +5013,7 @@ function Q.Layout()
         if spell and not petSlot then
             addon.AutoCast(b, spell, (item.a == "SPELL" and type(item.spell) == "number") and item.spell or nil)
         end
+        if petSlot then addon.PetAuto(b, petSlot) end
         b.spell, b.petSlot, b.item, b.name, b.run, b.hold = spell, petSlot, item, label, nil, nil
         b.spellID = (item.a == "SPELL" and type(item.spell) == "number") and item.spell or nil
         b.itemID = item.a == "ITEM" and item.item or nil
