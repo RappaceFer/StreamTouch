@@ -774,7 +774,7 @@ end
 
 -- CH : fabrique de ronds. Chaque rond (menu, sorts) a ses réglages, ses boutons et son éditeur.
 local function NewRing(opts)
-local R = setmetatable({pool = {}, pages = {}, tabs = {}, MAXPAGES = 8, MAXITEMS = 12, opts = opts}, {__index = R})
+local R = setmetatable({pool = {}, pages = {}, tabs = {}, MAXPAGES = 8, MAXITEMS = opts.fixed and 8 or 12, opts = opts}, {__index = R})
 R.ed = {kind = "page", page = 1, mode = "props", cat = 1, actStart = 0, iconStart = 0}
 -- Réglages enregistrés par personnage dans StreamingTouchDB[R.opts.db].
 function R.Fresh()
@@ -1146,6 +1146,7 @@ function R.HoldBadge(b, hold, size)
         f.icon:SetTexCoord(.1, .9, .1, .9)
         f.cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
         f.cd:SetAllPoints(f.icon)
+        R.WatchCD(f.cd, f.icon, nil)
         if f.cd.SetUseCircularEdge then f.cd:SetUseCircularEdge(true) end
         if f.cd.SetSwipeTexture then f.cd:SetSwipeTexture(CIRCLE) end
         if f.cd.SetDrawEdge then f.cd:SetDrawEdge(false) end
@@ -1909,6 +1910,146 @@ function R.Ready(b)
     b.bling.anim:Stop()
     b.bling.anim:Play()
 end
+local HOLDABLE = {SPELL = true, MACRO = true, TEXT = true, ITEM = true}
+function R.Squeeze(cfg)
+    local spill = {}
+    local list = cfg.pages
+    for _, page in ipairs(list) do
+        local items = page.items or {}
+        if #items > R.MAXITEMS then
+            local keep, over = {}, {}
+            for i, it in ipairs(items) do if i <= R.MAXITEMS then keep[#keep + 1] = it else over[#over + 1] = it end end
+            -- Un groupe (pièges, pistage…) ne peut pas être un second sort : il prend la place d'un sort simple.
+            for oi, o in ipairs(over) do
+                if not HOLDABLE[o.a] then
+                    for j = #keep, 1, -1 do
+                        if HOLDABLE[keep[j].a] and not keep[j].hold then
+                            keep[j], over[oi] = o, keep[j]
+                            break
+                        end
+                    end
+                end
+            end
+            for _, o in ipairs(over) do
+                local placed = false
+                if HOLDABLE[o.a] and not o.hold then
+                    for _, k in ipairs(keep) do
+                        if HOLDABLE[k.a] and not k.hold then
+                            k.hold = {a = o.a, spell = o.spell, name = o.name, label = o.label, text = o.text,
+                                macro = o.macro, item = o.item, icon = o.icon}
+                            placed = true
+                            break
+                        end
+                    end
+                end
+                if not placed then spill[#spill + 1] = o end
+            end
+            page.items = keep
+        end
+    end
+    if #spill == 0 then return end
+    local Q = addon.barre
+    local qitems = Q and Q.Config and Q.Config().items
+    local rest = {}
+    for _, o in ipairs(spill) do
+        if qitems and Q.MAX and #qitems < Q.MAX then qitems[#qitems + 1] = o else rest[#rest + 1] = o end
+    end
+    while #rest > 0 and #list < R.MAXPAGES do
+        local page = {name = "Suite", icon = "Interface\\Icons\\INV_Misc_Gem_Variety_01", color = "aucun", items = {}}
+        while #rest > 0 and #page.items < R.MAXITEMS do page.items[#page.items + 1] = table.remove(rest, 1) end
+        list[#list + 1] = page
+    end
+    if Q and Q.Layout and not InCombatLockdown() then C_Timer.After(0, function() pcall(Q.Layout) end) end
+    Say("arc rangé : 8 boutons par page au plus, le reste en seconds sorts" .. (qitems and " ou dans Divers." or "."))
+end
+
+-- ---- 4. Toucher : le bouton répond (petit rebond de l'icône et éclair doré) ----
+function R.Press(b)
+    if not b.pressFx then
+        local t = b:CreateTexture(nil, "OVERLAY", nil, 6)
+        t:SetTexture(CIRCLE)
+        t:SetBlendMode("ADD")
+        t:SetVertexColor(1, .85, .45)
+        t:SetPoint("CENTER")
+        t:SetAlpha(0)
+        local g = t:CreateAnimationGroup()
+        local s = g:CreateAnimation("Scale")
+        if s.SetScaleFrom then s:SetScaleFrom(.7, .7) s:SetScaleTo(1.35, 1.35) elseif s.SetScale then s:SetScale(1.9, 1.9) end
+        s:SetDuration(.28)
+        if s.SetSmoothing then s:SetSmoothing("OUT") end
+        local a = g:CreateAnimation("Alpha")
+        if a.SetFromAlpha then a:SetFromAlpha(.75) a:SetToAlpha(0) end
+        a:SetDuration(.28)
+        g:SetScript("OnFinished", function() t:SetAlpha(0) end)
+        t.anim = g
+        local ig = b.icon:CreateAnimationGroup()
+        local is = ig:CreateAnimation("Scale")
+        if is.SetScaleFrom then is:SetScaleFrom(.86, .86) is:SetScaleTo(1, 1) elseif is.SetScale then is:SetScale(1, 1) end
+        is:SetDuration(.18)
+        if is.SetSmoothing then is:SetSmoothing("OUT") end
+        b.pressIcon = ig
+        b.pressFx = t
+    end
+    local w = (b:GetWidth() or 50)
+    b.pressFx:SetSize(w, w)
+    b.pressFx:SetAlpha(.75)
+    b.pressFx.anim:Stop()
+    b.pressFx.anim:Play()
+    b.pressIcon:Stop()
+    b.pressIcon:Play()
+end
+
+-- ---- 5. Recharges lisibles : en recharge (plus longue que le temps global), l'icône passe en gris et
+-- s'efface à moitié ; prête, elle reprend ses couleurs avec un éclat. Pareil pour les petits ronds du
+-- second sort. Rien n'est lu dans les valeurs du jeu (marche aussi en combat) : on suit la recharge affichée.
+function R.WatchCD(cd, icon, owner)
+    cd:HookScript("OnShow", function(self)
+        self.stToken = (self.stToken or 0) + 1
+        local token = self.stToken
+        C_Timer.After(1.7, function()
+            if self.stToken ~= token or not self:IsShown() then return end
+            self.stGrey = true
+            if icon.SetDesaturated then icon:SetDesaturated(true) end
+            icon:SetAlpha(.5)
+        end)
+    end)
+    local function Back(self)
+        self.stToken = (self.stToken or 0) + 1
+        if self.stGrey then
+            self.stGrey = nil
+            if icon.SetDesaturated then icon:SetDesaturated(false) end
+            icon:SetAlpha(1)
+            if owner and owner:IsVisible() then pcall(R.Ready, owner) end
+        end
+    end
+    cd:HookScript("OnHide", Back)
+    cd:HookScript("OnCooldownDone", Back)
+end
+
+-- ---- 3. Glisser le doigt sur un sort de l'arc : page suivante (code sûr, marche en combat) ----
+R.SWIPE = [=[
+    local ring = owner:GetFrameRef("ring")
+    if not ring or not owner:GetAttribute("fixed") then return end
+    for i = 1, ring:GetAttribute("pops") or 0 do
+        local other = ring:GetFrameRef("pop" .. i)
+        if other then other:Hide() end
+    end
+    local count = ring:GetAttribute("pages") or 1
+    if count < 2 then return end
+    local current = ring:GetAttribute("current") or 1
+    for _ = 1, count do
+        current = current % count + 1
+        if (ring:GetAttribute("count" .. current) or 1) > 0 then break end
+    end
+    for i = 1, count do
+        local page = ring:GetFrameRef("page" .. i)
+        if page then
+            if i == current then page:Show() else page:Hide() end
+        end
+    end
+    ring:SetAttribute("current", current)
+]=]
+
 function R.NewItem()
     local n = #R.pool + 1
     local b = CreateFrame("Button", "StreamingTouchRingItem" .. R.opts.suffix .. n, R.ring, "SecureActionButtonTemplate")
@@ -1917,9 +2058,19 @@ function R.NewItem()
     R.AddCooldown(b)
     b:SetScript("PostClick", function(self, button, down)
         if (down and true or false) ~= (GetCVarBool("ActionButtonUseKeyDown") and true or false) then return end
+        if R.opts.fixed then pcall(R.Press, self) end
         if self.run and not self.run() then Say((self.name or "?") .. " n'est pas disponible ici.") end
     end)
     SecureHandlerWrapScript(b, "OnClick", R.main, R.PRE, R.POST)
+    if R.opts.fixed then
+        R.WatchCD(b.cooldown, b.icon, b)
+        b:RegisterForDrag("LeftButton")
+        SecureHandlerWrapScript(b, "OnDragStart", R.main, R.SWIPE)
+        -- La page a changé : les onglets suivent.
+        b:HookScript("OnDragStart", function()
+            C_Timer.After(0, function() if R.ring then pcall(R.Mark, R.ring:GetAttribute("current")) end end)
+        end)
+    end
     b:HookScript("OnEnter", function(self) R.Tooltip(self) end)
     b:HookScript("OnLeave", function(self) R.HideTooltip(self) end)
     -- Un sort lâché sur l'arc depuis le grimoire : il se met à cette place.
@@ -2504,6 +2655,11 @@ function R.Layout()
     R.PlaceKey()
 
     local pages = cfg.pages
+    if R.opts.fixed and not cfg.max8V1 then
+        cfg.max8V1 = true
+        pcall(R.Squeeze, cfg)
+        pages = cfg.pages
+    end
     local count = math.min(#pages, R.MAXPAGES)
     if R.opts.hideUnknown then R.ScanKnown() end
     local visible = {}
