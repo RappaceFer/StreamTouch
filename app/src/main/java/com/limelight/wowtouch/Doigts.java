@@ -327,6 +327,9 @@ public final class Doigts {
 
     /** Un toucher bref d'un doigt sur l'écran : rapide et au même endroit que le précédent, il compte. */
     private void compteToucher(Doigt d) {
+        // 1.2.8 : plus de geste « 3 touchers = sacs, 4 = carte » (retiré à la demande).
+        touchers = 0;
+        if (true) return;
         if (zoneSorts != null && zoneSorts.test(d.x, d.y)) {
             touchers = 0;
             return;

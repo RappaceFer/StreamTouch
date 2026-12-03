@@ -537,6 +537,8 @@ public final class Grimoire extends FrameLayout {
         for (int i = 0; i < toutes.length; i++) {
             switch (toutes[i]) {
                 case AUCUN: d[i] = tr("L'image du PC telle quelle. Aucun coût.", "The PC picture as is. No cost."); break;
+                case DIVIN: d[i] = tr("Le meilleur : sans blocs ni bandes, détails fins, couleurs riches et naturelles.",
+                        "The best: no blocks or banding, fine detail, rich natural colours."); break;
                 case NET: d[i] = tr("Plus de détails et des couleurs un peu plus vives.", "More detail, slightly richer colours."); break;
                 case ECLATANT: d[i] = tr("Couleurs pleines, image lumineuse.", "Full colours, bright picture."); break;
                 case CINEMA: d[i] = tr("Chaud et contrasté, bords assombris.", "Warm and contrasted, darker edges."); break;

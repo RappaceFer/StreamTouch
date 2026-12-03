@@ -42,6 +42,7 @@ public final class FiltreVideo {
      */
     public enum Ambiance {
         AUCUN("aucun", "Aucun", "None", 0f, 1f, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 0f),
+        DIVIN("divin", "Divin", "Divine", .38f, 1.05f, 1.07f, .008f, .97f, .04f, .85f, .06f, 1f, 0f, 0f),
         NET("net", "Net", "Sharp", .5f, 1.08f, 1.06f, .015f, .92f, .05f, 1f, 0f, 1f, 0f, 0f),
         ECLATANT("eclatant", "Éclatant", "Vivid", .55f, 1.08f, 1.06f, .01f, .96f, .06f, .55f, 0f, 1f, 0f, 0f),
         CINEMA("cinema", "Cinéma", "Cinema", .3f, 1f, 1.08f, .01f, .95f, .25f, .45f, .22f, 1f, 0f, 0f),
@@ -98,7 +99,13 @@ public final class FiltreVideo {
     private static volatile FiltreVideo actif;
 
     public static Ambiance ambiance(Context c) {
-        return Ambiance.de(PreferenceManager.getDefaultSharedPreferences(c).getString(CLE, "aucun"));
+        android.content.SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(c);
+        // 1.2.8 : la nouvelle ambiance « Divin » est mise une fois (on peut en changer ensuite).
+        if (!p.getBoolean("touch_filtre_divin_v1", false)) {
+            p.edit().putBoolean("touch_filtre_divin_v1", true).putString(CLE, "divin").apply();
+            return Ambiance.DIVIN;
+        }
+        return Ambiance.de(p.getString(CLE, "aucun"));
     }
 
     /** Enregistre l'ambiance et l'applique tout de suite si le filtre tourne. Rend false s'il faut relancer le stream. */
@@ -180,6 +187,7 @@ public final class FiltreVideo {
             "#endif\n" +
             "uniform samplerExternalOES uImage;\n" +
             "uniform vec2 uPas;\n" +
+            "uniform float uGrain;\n" +
             "uniform float uVibrance, uSaturation, uContraste, uLumiere, uGamma, uChaleur, uNettete, uVignette, uLissage, uLignes, uContours;\n" +
             "varying vec2 vUv;\n" +
             "const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);\n" +
@@ -188,52 +196,73 @@ public final class FiltreVideo {
             "  q += dot(q, q.yzx + 33.33);\n" +
             "  return fract((q.x + q.y) * q.z);\n" +
             "}\n" +
+            "vec3 T(vec2 o) { return texture2D(uImage, vUv + o * uPas).rgb; }\n" +
+            "float poids(vec3 n, vec3 e, float s) { vec3 d = n - e; return exp(-dot(d, d) * s); }\n" +
             "void main() {\n" +
-            "  vec3 c = texture2D(uImage, vUv).rgb;\n" +
+            "  vec3 a = T(vec2(-1.0, -1.0)), b = T(vec2(0.0, -1.0)), cc = T(vec2(1.0, -1.0));\n" +
+            "  vec3 d = T(vec2(-1.0, 0.0)),  e = T(vec2(0.0, 0.0)),  f = T(vec2(1.0, 0.0));\n" +
+            "  vec3 g = T(vec2(-1.0, 1.0)),  h = T(vec2(0.0, 1.0)),  i = T(vec2(1.0, 1.0));\n" +
+            "  vec3 c = e;\n" +
+            "  // 1. Anti-artefacts : la compression vidéo laisse des petits blocs et un « fourmillement » autour des bords.\n" +
+            "  //    Moyenne pondérée des 9 voisins, mais seulement avec ceux qui ont presque la même couleur (les vrais\n" +
+            "  //    contours ne sont jamais adoucis).\n" +
+            "  if (uLissage > 0.0) {\n" +
+            "    float s = 1.0 / (2.0 * (5.0 / 255.0) * (5.0 / 255.0));\n" +
+            "    float wa = poids(a, e, s), wb = poids(b, e, s), wc = poids(cc, e, s), wd = poids(d, e, s);\n" +
+            "    float wf = poids(f, e, s), wg = poids(g, e, s), wh = poids(h, e, s), wi = poids(i, e, s);\n" +
+            "    vec3 somme = e + a * wa + b * wb + cc * wc + d * wd + f * wf + g * wg + h * wh + i * wi;\n" +
+            "    float total = 1.0 + wa + wb + wc + wd + wf + wg + wh + wi;\n" +
+            "    c = mix(e, somme / total, 0.85 * uLissage);\n" +
+            "  }\n" +
+            "  // 2. Anti-bandes : dans les dégradés presque unis (ciel, brouillard, eau), moyenne avec 4 points lointains\n" +
+            "  //    pris au hasard, ce qui efface les marches d'escalier de la compression.\n" +
             "  float plat = 0.0;\n" +
             "  if (uLissage > 0.0) {\n" +
             "    float angle = hasard(gl_FragCoord.xy) * 6.2831853;\n" +
-            "    vec2 rayon = vec2(cos(angle), sin(angle)) * (16.0 + 48.0 * hasard(gl_FragCoord.yx + vec2(5.0, 3.0)));\n" +
-            "    vec2 r1 = rayon * uPas;\n" +
-            "    vec2 r2 = vec2(-rayon.y, rayon.x) * uPas;\n" +
-            "    vec3 m1 = texture2D(uImage, vUv + r1).rgb;\n" +
-            "    vec3 m2 = texture2D(uImage, vUv - r1).rgb;\n" +
-            "    vec3 m3 = texture2D(uImage, vUv + r2).rgb;\n" +
-            "    vec3 m4 = texture2D(uImage, vUv - r2).rgb;\n" +
+            "    vec2 r = vec2(cos(angle), sin(angle)) * (12.0 + 40.0 * hasard(gl_FragCoord.yx + vec2(5.0, 3.0)));\n" +
+            "    vec2 r2 = vec2(-r.y, r.x);\n" +
+            "    vec3 m1 = T(r), m2 = T(-r), m3 = T(r2), m4 = T(-r2);\n" +
             "    vec3 ecart = max(max(abs(m1 - c), abs(m2 - c)), max(abs(m3 - c), abs(m4 - c)));\n" +
-            "    plat = (1.0 - smoothstep(2.0 / 255.0, 6.0 / 255.0, max(ecart.r, max(ecart.g, ecart.b)))) * uLissage;\n" +
+            "    plat = (1.0 - smoothstep(1.5 / 255.0, 5.0 / 255.0, max(ecart.r, max(ecart.g, ecart.b)))) * uLissage;\n" +
             "    c = mix(c, (c + m1 + m2 + m3 + m4) * 0.2, plat);\n" +
             "  }\n" +
+            "  // 3. Netteté adaptative complète (AMD FidelityFX CAS, 3x3) : renforce les détails fins sans halos\n" +
+            "  //    ni bruit, coupée dans les zones lissées.\n" +
             "  if (uNettete > 0.0) {\n" +
-            "    vec3 n = texture2D(uImage, vUv + vec2(0.0, uPas.y)).rgb;\n" +
-            "    vec3 s = texture2D(uImage, vUv - vec2(0.0, uPas.y)).rgb;\n" +
-            "    vec3 e = texture2D(uImage, vUv + vec2(uPas.x, 0.0)).rgb;\n" +
-            "    vec3 o = texture2D(uImage, vUv - vec2(uPas.x, 0.0)).rgb;\n" +
-            "    vec3 mn = min(c, min(min(n, s), min(e, o)));\n" +
-            "    vec3 mx = max(c, max(max(n, s), max(e, o)));\n" +
-            "    vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 0.0001), 0.0, 1.0));\n" +
-            "    vec3 poids = -amp * (0.125 + 0.075 * uNettete) * uNettete * (1.0 - plat);\n" +
-            "    c = clamp((c + (n + s + e + o) * poids) / (1.0 + 4.0 * poids), 0.0, 1.0);\n" +
+            "    vec3 mn = min(min(min(d, e), min(f, b)), h);\n" +
+            "    vec3 mn2 = min(mn, min(min(a, cc), min(g, i)));\n" +
+            "    mn += mn2;\n" +
+            "    vec3 mx = max(max(max(d, e), max(f, b)), h);\n" +
+            "    vec3 mx2 = max(mx, max(max(a, cc), max(g, i)));\n" +
+            "    mx += mx2;\n" +
+            "    vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, 0.0001), 0.0, 1.0));\n" +
+            "    float pic = -1.0 / mix(8.0, 4.6, clamp(uNettete, 0.0, 1.0));\n" +
+            "    vec3 w = amp * pic * (1.0 - 0.8 * plat);\n" +
+            "    c = clamp((c + (b + d + f + h) * w) / (1.0 + 4.0 * w), 0.0, 1.0);\n" +
             "  }\n" +
             "  if (uContours > 0.0) {\n" +
-            "    float ln = dot(texture2D(uImage, vUv + vec2(0.0, uPas.y)).rgb, LUMA);\n" +
-            "    float ls = dot(texture2D(uImage, vUv - vec2(0.0, uPas.y)).rgb, LUMA);\n" +
-            "    float le = dot(texture2D(uImage, vUv + vec2(uPas.x, 0.0)).rgb, LUMA);\n" +
-            "    float lo = dot(texture2D(uImage, vUv - vec2(uPas.x, 0.0)).rgb, LUMA);\n" +
+            "    float ln = dot(h, LUMA), ls = dot(b, LUMA), le = dot(f, LUMA), lo = dot(d, LUMA);\n" +
             "    float bord = smoothstep(0.06, 0.2, length(vec2(le - lo, ln - ls)));\n" +
             "    c = mix(c, floor(c * 5.0 + 0.5) / 5.0, 0.55 * uContours);\n" +
             "    c *= 1.0 - 0.85 * bord * uContours;\n" +
             "  }\n" +
-            "  c = (c - 0.35) * uContraste + 0.35 + uLumiere;\n" +
+            "  // 4. Couleurs : contraste en courbe douce (pas de blancs ni de noirs écrasés), gamma, chaleur, saturation,\n" +
+            "  //    vibrance (pousse surtout les couleurs ternes, épargne les peaux et les couleurs déjà vives).\n" +
+            "  vec3 k = (c - 0.35) * uContraste + 0.35 + uLumiere;\n" +
+            "  // Épaule douce au-dessus de 0,8 (les lumières gardent leurs détails), pied doux sous 0,05.\n" +
+            "  vec3 x = max(k - 0.8, 0.0);\n" +
+            "  k = k - x + 0.2 * (1.0 - exp(-x / 0.2));\n" +
+            "  vec3 y = max(0.05 - k, 0.0);\n" +
+            "  c = k + y - 0.05 * (1.0 - exp(-y / 0.05));\n" +
             "  c = pow(clamp(c, 0.0, 1.0), vec3(uGamma));\n" +
             "  c *= vec3(1.0 + 0.08 * uChaleur, 1.0 + 0.015 * uChaleur, 1.0 - 0.08 * uChaleur);\n" +
             "  float l = dot(c, LUMA);\n" +
             "  c = mix(vec3(l), c, uSaturation);\n" +
             "  float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));\n" +
             "  l = dot(c, LUMA);\n" +
-            "  c = mix(vec3(l), c, 1.0 + uVibrance * (1.0 - sat));\n" +
-            "  vec2 d = vUv - 0.5;\n" +
-            "  c *= 1.0 - uVignette * dot(d, d) * 1.4;\n" +
+            "  c = mix(vec3(l), c, 1.0 + uVibrance * (1.0 - sat) * (1.0 - sat));\n" +
+            "  vec2 v = vUv - 0.5;\n" +
+            "  c *= 1.0 - uVignette * dot(v, v) * 1.4;\n" +
             "  if (uLignes > 0.0) {\n" +
             "    float ligne = 0.5 + 0.5 * cos(gl_FragCoord.y * 3.14159265);\n" +
             "    c *= 1.0 - 0.3 * uLignes * ligne;\n" +
@@ -242,7 +271,9 @@ public final class FiltreVideo {
             "    c *= mix(vec3(1.0), masque, uLignes);\n" +
             "    c *= 1.0 + 0.12 * uLignes;\n" +
             "  }\n" +
-            "  c += (hasard(gl_FragCoord.xy + vec2(17.0, 41.0)) - 0.5) * (1.5 / 255.0) * uLissage;\n" +
+            "  // 5. Grain triangulaire invisible (1 pas de couleur de l'écran) : plus aucune bande à l'affichage.\n" +
+            "  float t = hasard(gl_FragCoord.xy + vec2(17.0, 41.0)) + hasard(gl_FragCoord.yx + vec2(3.7, 91.1)) - 1.0;\n" +
+            "  c += t * uGrain;\n" +
             "  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n" +
             "}\n";
 
@@ -263,9 +294,10 @@ public final class FiltreVideo {
             "#version 310 es\n" +
             "// Snapdragon(TM) Game Super Resolution 1, mode RGBA : Copyright (c) 2023-2025, Qualcomm Innovation Center, Inc.\n" +
             "// All rights reserved. SPDX-License-Identifier: BSD-3-Clause (assets/wowtouch/licenses/Snapdragon-GSR-BSD-3.txt)\n" +
-            "precision mediump float; precision highp int;\n" +
+            "precision highp float; precision highp int;\n" +
             "uniform highp vec4 uInfos;\n" +
-            "uniform mediump sampler2D uEntree;\n" +
+            "uniform highp sampler2D uEntree;\n" +
+            "uniform float uGrainSR;\n" +
             "uniform float uTranchant;\n" +
             "in highp vec2 vTex;\n" +
             "layout(location = 0) out vec4 sortie;\n" +
@@ -323,7 +355,10 @@ public final class FiltreVideo {
             "    float deltaY = clamp(finalY - color.w, -23.0 / 255.0, 23.0 / 255.0);\n" +
             "    color.xyz = clamp(color.xyz + deltaY, 0.0, 1.0);\n" +
             "  }\n" +
-            "  sortie = vec4(color.xyz, 1.0);\n" +
+            "  float h1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);\n" +
+            "  float h2 = fract(sin(dot(gl_FragCoord.yx, vec2(39.3468, 11.135))) * 24634.6345);\n" +
+            "  color.xyz += (h1 + h2 - 1.0) * uGrainSR;\n" +
+            "  sortie = vec4(clamp(color.xyz, 0.0, 1.0), 1.0);\n" +
             "}\n";
 
     /** Le framebuffer 0 : la surface de l'écran elle-même. */
@@ -343,11 +378,14 @@ public final class FiltreVideo {
     private EGLConfig reglageEgl;
     private SurfaceTexture texture;
     private Surface entree;
-    private int programme, idTexture, aPos, aTex, uTexMat, uPas;
+    private int programme, idTexture, aPos, aTex, uTexMat, uPas, uGrain, uGrainSR;
+    /** Un pas de couleur de l'écran : 1/1023 en 10 bits, 1/255 en 8 bits (pour le grain final). */
+    private float pasCouleur = 1f / 255f;
     private final int[] uReglages = new int[11];
     // Super Résolution : programme (0 = indisponible), image intermédiaire à la taille du stream.
     private int programmeSR, aPosSR, aTexSR, uInfosSR, uTranchantSR, uEntreeSR, tampon, imageTampon;
     private volatile String etatSR;
+    private boolean tampon16;
     private final float[] matrice = new float[16];
     private FloatBuffer sommets;
     private final AtomicInteger enAttente = new AtomicInteger();
@@ -434,13 +472,16 @@ public final class FiltreVideo {
         int typeSurface = ecran != null ? EGL14.EGL_WINDOW_BIT : EGL14.EGL_WINDOW_BIT | EGL14.EGL_PBUFFER_BIT;
         // OpenGL ES 3 d'abord (la Super Résolution en a besoin), sinon ES 2 : couleurs sans Super Résolution.
         boolean es3 = true;
-        reglageEgl = configEgl(EGLExt.EGL_OPENGL_ES3_BIT_KHR, typeSurface);
+        reglageEgl = ecran != null ? configEgl10(EGLExt.EGL_OPENGL_ES3_BIT_KHR, typeSurface) : null;
+        if (reglageEgl != null) pasCouleur = 1f / 1023f;
+        else reglageEgl = configEgl(EGLExt.EGL_OPENGL_ES3_BIT_KHR, typeSurface);
         if (reglageEgl != null) {
             contexte = EGL14.eglCreateContext(affichage, reglageEgl, EGL14.EGL_NO_CONTEXT,
                     new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE}, 0);
         }
         if (reglageEgl == null || contexte == EGL14.EGL_NO_CONTEXT) {
             es3 = false;
+            pasCouleur = 1f / 255f;
             reglageEgl = configEgl(EGL14.EGL_OPENGL_ES2_BIT, typeSurface);
             if (reglageEgl == null) throw new IllegalStateException("EGL : pas de configuration" + codeEgl());
             contexte = EGL14.eglCreateContext(affichage, reglageEgl, EGL14.EGL_NO_CONTEXT,
@@ -449,6 +490,16 @@ public final class FiltreVideo {
         if (contexte == EGL14.EGL_NO_CONTEXT) throw new IllegalStateException("EGL : pas de contexte" + codeEgl());
         if (ecran != null) {
             fenetre = EGL14.eglCreateWindowSurface(affichage, reglageEgl, ecran, new int[]{EGL14.EGL_NONE}, 0);
+            if (fenetre == EGL14.EGL_NO_SURFACE && pasCouleur < 1f / 255f) {
+                // L'écran refuse le 10 bits : retour au 8 bits, même contexte impossible, on recommence proprement.
+                EGL14.eglDestroyContext(affichage, contexte);
+                pasCouleur = 1f / 255f;
+                reglageEgl = configEgl(EGLExt.EGL_OPENGL_ES3_BIT_KHR, typeSurface);
+                if (reglageEgl == null) throw new IllegalStateException("EGL : pas de configuration 8 bits" + codeEgl());
+                contexte = EGL14.eglCreateContext(affichage, reglageEgl, EGL14.EGL_NO_CONTEXT,
+                        new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE}, 0);
+                fenetre = EGL14.eglCreateWindowSurface(affichage, reglageEgl, ecran, new int[]{EGL14.EGL_NONE}, 0);
+            }
             if (fenetre == EGL14.EGL_NO_SURFACE) throw new IllegalStateException("EGL : pas de surface d'écran" + codeEgl());
         } else {
             fenetre = EGL14.eglCreatePbufferSurface(affichage, reglageEgl,
@@ -464,6 +515,7 @@ public final class FiltreVideo {
         aTex = GLES20.glGetAttribLocation(programme, "aTex");
         uTexMat = GLES20.glGetUniformLocation(programme, "uTexMat");
         uPas = GLES20.glGetUniformLocation(programme, "uPas");
+        uGrain = GLES20.glGetUniformLocation(programme, "uGrain");
         String[] noms = {"uVibrance", "uSaturation", "uContraste", "uLumiere", "uGamma", "uChaleur", "uNettete",
                 "uVignette", "uLissage", "uLignes", "uContours"};
         for (int i = 0; i < noms.length; i++) uReglages[i] = GLES20.glGetUniformLocation(programme, noms[i]);
@@ -517,6 +569,8 @@ public final class FiltreVideo {
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, idTexture);
             GLES20.glUniformMatrix4fv(uTexMat, 1, false, matrice, 0);
             GLES20.glUniform2f(uPas, 1f / largeur, 1f / hauteur);
+            // Le grain final se met à la dernière passe (ici sans agrandissement, sinon après la Super Résolution).
+            GLES20.glUniform1f(uGrain, sr ? (tampon16 ? 0f : 1f / 255f) : pasCouleur);
             float[] r = reglages;
             for (int i = 0; i < uReglages.length; i++) GLES20.glUniform1f(uReglages[i], r[i]);
             carre(aPos, aTex);
@@ -531,6 +585,7 @@ public final class FiltreVideo {
                 GLES20.glUniform1i(uEntreeSR, 0);
                 GLES20.glUniform4f(uInfosSR, 1f / largeur, 1f / hauteur, largeur, hauteur);
                 GLES20.glUniform1f(uTranchantSR, 2f);
+                GLES20.glUniform1f(uGrainSR, pasCouleur);
                 carre(aPosSR, aTexSR);
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
             }
@@ -598,6 +653,21 @@ public final class FiltreVideo {
         return ok && combien[0] > 0 ? trouvees[0] : null;
     }
 
+    /** Une configuration 10 bits par couleur (écran 10 bits), ou null. */
+    private EGLConfig configEgl10(int typeRendu, int typeSurface) {
+        int[] demande = {EGL14.EGL_RED_SIZE, 10, EGL14.EGL_GREEN_SIZE, 10, EGL14.EGL_BLUE_SIZE, 10, EGL14.EGL_ALPHA_SIZE, 2,
+                EGL14.EGL_RENDERABLE_TYPE, typeRendu, EGL14.EGL_SURFACE_TYPE, typeSurface, EGL14.EGL_NONE};
+        EGLConfig[] trouvees = new EGLConfig[8];
+        int[] combien = new int[1];
+        if (!EGL14.eglChooseConfig(affichage, demande, 0, trouvees, 0, trouvees.length, combien, 0)) return null;
+        int[] v = new int[1];
+        for (int i = 0; i < combien[0]; i++) {
+            EGL14.eglGetConfigAttrib(affichage, trouvees[i], EGL14.EGL_RED_SIZE, v, 0);
+            if (v[0] == 10) return trouvees[i];
+        }
+        return null;
+    }
+
     /** Le carré plein écran pour le programme en cours (positions puis coordonnées d'image). */
     private void carre(int attributPos, int attributTex) {
         sommets.position(0);
@@ -617,6 +687,7 @@ public final class FiltreVideo {
             uInfosSR = GLES20.glGetUniformLocation(programmeSR, "uInfos");
             uTranchantSR = GLES20.glGetUniformLocation(programmeSR, "uTranchant");
             uEntreeSR = GLES20.glGetUniformLocation(programmeSR, "uEntree");
+            uGrainSR = GLES20.glGetUniformLocation(programmeSR, "uGrainSR");
             int[] id = new int[1];
             GLES20.glGenTextures(1, id, 0);
             imageTampon = id[0];
@@ -625,14 +696,29 @@ public final class FiltreVideo {
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
-            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, largeur, hauteur, 0, GLES20.GL_RGBA,
-                    GLES20.GL_UNSIGNED_BYTE, null);
             GLES20.glGenFramebuffers(1, id, 0);
             tampon = id[0];
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, tampon);
-            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D,
-                    imageTampon, 0);
-            int complet = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER);
+            int complet = GLES20.GL_FRAMEBUFFER_UNSUPPORTED;
+            String ext = GLES20.glGetString(GLES20.GL_EXTENSIONS);
+            if (ext != null && (ext.contains("GL_EXT_color_buffer_half_float") || ext.contains("GL_EXT_color_buffer_float"))) {
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, android.opengl.GLES30.GL_RGBA16F, largeur, hauteur, 0,
+                        GLES20.GL_RGBA, android.opengl.GLES30.GL_HALF_FLOAT, null);
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, tampon);
+                GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D,
+                        imageTampon, 0);
+                complet = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER);
+                tampon16 = complet == GLES20.GL_FRAMEBUFFER_COMPLETE;
+                GLES20.glGetError();
+            }
+            if (!tampon16) {
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, imageTampon);
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, largeur, hauteur, 0, GLES20.GL_RGBA,
+                        GLES20.GL_UNSIGNED_BYTE, null);
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, tampon);
+                GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D,
+                        imageTampon, 0);
+                complet = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER);
+            }
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, ECRAN);
             if (complet != GLES20.GL_FRAMEBUFFER_COMPLETE) throw new IllegalStateException("image intermédiaire " + complet);
             verifier("super résolution");
