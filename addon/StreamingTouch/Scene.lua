@@ -538,9 +538,7 @@ local function Alert(key, icon, text, r, g, b)
     Sc.alerts = Sc.alerts or {}
     local f = Sc.alerts[key]
     if not f then
-        -- Un bouton sûr ne se crée pas en plein combat : on attendra la fin du combat.
-        if key == "pet" and InCombatLockdown() then return nil end
-        if key == "pet" then
+        if false then
             -- 3.14 : l'alerte familier est un vrai bouton : on la touche, Guérison du familier part
             -- (par son nom : toujours le meilleur rang appris, mis à jour tout seul).
             f = CreateFrame("Button", "StreamingTouchPetMend", UIParent, "SecureActionButtonTemplate")
@@ -1553,5 +1551,56 @@ SlashCmdList.STREAMINGTOUCHFENETRES = function(arg)
         addon.Say("fenêtres remises à la place du jeu. Fais /reload.")
     else
         addon.Say("glisse une fenêtre du jeu par son titre pour la déplacer. /stfenetres reset pour tout remettre.")
+    end
+end
+
+
+-- ===== 3.22 : marche ou course, pour StreamTouch ===============================================
+-- Un petit carré tout en haut à gauche de l'écran : vert = tu cours, rouge = tu marches, bleu = immobile
+-- ou pas sûr (ralenti, à reculons…). L'appli le lit dans l'image et remet la bonne allure si elle s'est
+-- décalée (une touche « marcher / courir » perdue). /stmarche off pour l'enlever.
+do
+    local mk = CreateFrame("Frame", "StreamingTouchAllure", UIParent)
+    mk:SetFrameStrata("TOOLTIP")
+    mk:SetFrameLevel(9999)
+    mk:SetSize(10, 10)
+    mk:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+    mk:EnableMouse(false)
+    local tex = mk:CreateTexture(nil, "OVERLAY")
+    tex:SetAllPoints()
+    tex:SetTexture("Interface\\Buttons\\WHITE8X8")
+    tex:SetVertexColor(0, 0, 1, 1)
+    local wait, last = 0, nil
+    local function Near(a, b, tol) return a and b and math.abs(a - b) <= tol end
+    mk:SetScript("OnUpdate", function(_, e)
+        wait = wait + e
+        if wait < .08 then return end
+        wait = 0
+        local ok, cur, run = pcall(GetUnitSpeed, "player")
+        local state = "idle"
+        if ok and cur and cur > .1 then
+            if Near(cur, 2.5, .06) and run and run > 4 then state = "walk"
+            elseif run and run > 3 and Near(cur, run, run * .04) then state = "run" end
+        end
+        if state ~= last then
+            last = state
+            if state == "walk" then tex:SetVertexColor(1, 0, 0, 1)
+            elseif state == "run" then tex:SetVertexColor(0, 1, 0, 1)
+            else tex:SetVertexColor(0, 0, 1, 1) end
+        end
+    end)
+    local function Apply()
+        local db = StreamingTouchDB
+        mk:SetShown(not (type(db) == "table" and db.allureOff))
+    end
+    mk:RegisterEvent("PLAYER_LOGIN")
+    mk:SetScript("OnEvent", Apply)
+    SLASH_STREAMINGTOUCHMARCHE1 = "/stmarche"
+    SlashCmdList.STREAMINGTOUCHMARCHE = function(arg)
+        local db = StreamingTouchDB
+        if type(db) ~= "table" then return end
+        db.allureOff = (arg or ""):lower():find("off") and true or nil
+        Apply()
+        addon.Say(db.allureOff and "point marche / course enlevé." or "point marche / course remis.")
     end
 end

@@ -1035,8 +1035,14 @@ local hooked = CreateFrame("Frame")
 hooked:RegisterEvent("PLAYER_LOGIN")
 pcall(hooked.RegisterEvent, hooked, "LEARNED_SPELL_IN_TAB")
 pcall(hooked.RegisterEvent, hooked, "LEARNED_SPELL_IN_SKILL_LINE")
-hooked:SetScript("OnEvent", function(_, event, id)
+hooked:RegisterEvent("PLAYER_REGEN_ENABLED")
+hooked:SetScript("OnEvent", function(_, event, id, tab)
+    if event == "PLAYER_REGEN_ENABLED" then
+        if addon.spells and addon.spells.FlushLearn then pcall(addon.spells.FlushLearn) end
+        return
+    end
     if event ~= "PLAYER_LOGIN" then
+        if addon.spells and addon.spells.AutoLearn then pcall(addon.spells.AutoLearn, id, tab) end
         -- Un sort appris : en tête de l'onglet « Récents » (12 au plus, pas les passifs).
         if type(id) ~= "number" then return end
         if IsPassiveSpell and select(2, pcall(IsPassiveSpell, id)) == true then return end

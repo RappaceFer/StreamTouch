@@ -65,6 +65,13 @@ local function PetHarmful(name)
     end
     return petHarmNames[name] or Harmful(name)
 end
+function addon.PetText(btn, text)
+    if (StreamingTouchDB or {}).autoTargetOff or type(text) ~= "string" then return end
+    if text:lower():gsub("%s+$", "") ~= "/petattack" then return end
+    btn:SetAttribute("type", "macro")
+    btn:SetAttribute("macro", nil)
+    btn:SetAttribute("macrotext", "/targetenemy [noharm][dead]\n/petattack")
+end
 function addon.PetAuto(btn, slot)
     if (StreamingTouchDB or {}).autoTargetOff or not slot then return end
     local pe = R.PetBar and R.PetBar()[slot]
@@ -2647,7 +2654,7 @@ function R.Layout()
             b.petSlot = petSlot
             b:SetAttribute("macrotext", text)
             b:SetAttribute("macro", macro)
-            if petSlot then addon.PetAuto(b, petSlot) end
+            if petSlot then addon.PetAuto(b, petSlot) elseif text and not macro then addon.PetText(b, text) end
             if spell and not petSlot then
                 addon.AutoCast(b, spell, (item.a == "SPELL" and type(item.spell) == "number") and item.spell or nil)
             end
@@ -3619,6 +3626,54 @@ function R.Drop(index, at)
     elseif #added == 0 then
         Say("déjà dans « " .. (page.name or "?") .. " ».")
     end
+end
+-- 3.22 : un sort appris (nouveau piège, nouveau sort de classe) se pose tout seul sur l'arc : sur la
+-- première page qui a de la place, sinon dans la barre Divers. Pas les passifs, pas l'onglet Général
+-- (métiers, raciaux), pas un nouveau rang d'un sort déjà là (le meilleur rang est toujours lancé).
+function R.AutoLearn(id, tab)
+    if not R.opts.fixed or not R.cfg or type(id) ~= "number" then return end
+    if (StreamingTouchDB or {}).autoLearnOff or tab == 1 then return end
+    if IsPassiveSpell then
+        local ok, passive = pcall(IsPassiveSpell, id)
+        if ok and passive then return end
+    end
+    local name = SpellName(id)
+    if not name or name == "" then return end
+    if InCombatLockdown() then
+        R.learnQueue = R.learnQueue or {}
+        R.learnQueue[#R.learnQueue + 1] = {id, tab}
+        return
+    end
+    local function same(it)
+        if type(it) ~= "table" then return false end
+        if it.a == "SPELL" and (it.spell == id or it.name == name or (it.spell and SpellName(it.spell) == name)) then return true end
+        return same(it.hold)
+    end
+    for _, page in ipairs(R.cfg.pages or {}) do
+        for _, it in ipairs(page.items or {}) do if same(it) then return end end
+    end
+    local Q = addon.barre
+    local qitems = Q and Q.Config and Q.Config().items
+    for _, it in ipairs(qitems or {}) do if same(it) then return end end
+    local item = {a = "SPELL", spell = id, label = name}
+    for _, page in ipairs(R.cfg.pages or {}) do
+        if #page.items < R.MAXITEMS then
+            page.items[#page.items + 1] = item
+            R.Apply()
+            Say("nouveau sort posé sur l'arc (page « " .. (page.name or "?") .. " ») : " .. name .. ".")
+            return
+        end
+    end
+    if qitems and Q.MAX and #qitems < Q.MAX then
+        qitems[#qitems + 1] = item
+        pcall(Q.Layout)
+        Say("nouveau sort posé dans Divers : " .. name .. ".")
+    end
+end
+function R.FlushLearn()
+    local list = R.learnQueue
+    R.learnQueue = nil
+    for _, e in ipairs(list or {}) do pcall(R.AutoLearn, e[1], e[2]) end
 end
 -- Lâché sur un sort de l'arc : le nouveau prend sa place (l'ancien se pousse).
 function R.DropOn(b)
@@ -5013,7 +5068,7 @@ function Q.Layout()
         if spell and not petSlot then
             addon.AutoCast(b, spell, (item.a == "SPELL" and type(item.spell) == "number") and item.spell or nil)
         end
-        if petSlot then addon.PetAuto(b, petSlot) end
+        if petSlot then addon.PetAuto(b, petSlot) elseif text and not macro then addon.PetText(b, text) end
         b.spell, b.petSlot, b.item, b.name, b.run, b.hold = spell, petSlot, item, label, nil, nil
         b.spellID = (item.a == "SPELL" and type(item.spell) == "number") and item.spell or nil
         b.itemID = item.a == "ITEM" and item.item or nil
