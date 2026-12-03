@@ -21,6 +21,32 @@ function ST.Say(text)
     if f and f.AddMessage then pcall(f.AddMessage, f, "|cffe8c46aStreaming Touch|r : " .. tostring(text)) end
 end
 local function Note(text) ST.Say(text) end
+
+-- 3.23 : regroupeur. Le jeu envoie parfois des dizaines d'événements d'un coup (recharges, auras, sacs) ;
+-- au lieu de tout recalculer à chacun, on note « à refaire » et on le fait une seule fois, un peu après.
+do
+    local pending, order = {}, {}
+    local driver = CreateFrame("Frame")
+    driver:Hide()
+    driver:SetScript("OnUpdate", function(self)
+        local now = GetTime()
+        local left = false
+        for key, job in pairs(pending) do
+            if now >= job.at then
+                pending[key] = nil
+                pcall(job.fn)
+            else
+                left = true
+            end
+        end
+        if not left and not next(pending) then self:Hide() end
+    end)
+    function ST.Later(key, delay, fn)
+        if pending[key] then return end
+        pending[key] = {at = GetTime() + (delay or 0), fn = fn}
+        driver:Show()
+    end
+end
 ST.DB, ST.Note = DB, Note
 
 -- ===== 3.0 : thème de toute l'interface (menus, boutons, réglages) ========================
@@ -584,3 +610,16 @@ pcall(function()
         return prev(msg, ...)
     end)
 end)
+
+-- 3.23 : le carnet d'erreurs repart à zéro une fois (les vieilles erreurs, déjà corrigées, partent).
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function()
+        local db = _G.StreamingTouchDB
+        if type(db) == "table" and not db.errsV323 then
+            db.errsV323 = true
+            db.errs = nil
+        end
+    end)
+end

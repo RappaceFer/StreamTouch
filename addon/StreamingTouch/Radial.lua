@@ -3179,15 +3179,18 @@ for _, event in ipairs({"PET_UI_UPDATE", "PET_BAR_UPDATE_COOLDOWN", "START_AUTOR
     "UPDATE_SHAPESHIFT_FORM", "PLAYER_TARGET_CHANGED", "BAG_UPDATE", "BAG_UPDATE_COOLDOWN"}) do R.SPELL_EVENTS[event] = true end
 R.events:SetScript("OnEvent", function(_, event, name)
     if R.SPELL_EVENTS[event] then
+        local suffix = R.opts.suffix or ""
         if R.LEARN_EVENTS[event] and R.opts.hideUnknown and R.main and R.cfg and (event ~= "UNIT_PET" or name == "player") then
-            R.ScanKnown()
-            local sig = R.KnownSig()
-            if sig ~= R.knownSig then
-                R.knownSig = sig
-                R.Apply()
-            end
+            addon.Later("learn" .. suffix, .3, function()
+                R.ScanKnown()
+                local sig = R.KnownSig()
+                if sig ~= R.knownSig then
+                    R.knownSig = sig
+                    R.Apply()
+                end
+            end)
         end
-        if event ~= "UNIT_AURA" or name == "player" then pcall(R.UpdateSpells) end
+        if event ~= "UNIT_AURA" or name == "player" then addon.Later("spells" .. suffix, .05, R.UpdateSpells) end
         return
     end
     if event == "PLAYER_LOGIN" then
@@ -5677,12 +5680,12 @@ Q.events:SetScript("OnEvent", function(_, event, name)
             Q.handle:SetAttribute("keydown", GetCVarBool("ActionButtonUseKeyDown") and true or false)
         end
     elseif event == "SPELLS_CHANGED" and Q.frame and not InCombatLockdown() then
-        Q.Layout()
+        addon.Later("qlayout", .3, function() if not InCombatLockdown() then Q.Layout() end end)
     elseif (event == "PET_BAR_UPDATE" or event == "UNIT_PET") and Q.frame and HasPet() then
         -- Familier appelé ou renvoyé : sa bulle se refait (après le combat s'il le faut).
         Q.Layout()
     else
-        Q.Update()
+        addon.Later("qupdate", .05, Q.Update)
     end
 end)
 Q.ticker = CreateFrame("Frame")
@@ -5863,7 +5866,7 @@ S.events:RegisterEvent("PLAYER_REGEN_ENABLED")
 S.events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         -- Le jeu recrée ou repeint des boutons : on repasse régulièrement.
-        C_Timer.NewTicker(1.5, function() pcall(S.ApplyAll) end)
+        C_Timer.NewTicker(4, function() pcall(S.ApplyAll) end)
     end
     pcall(S.ApplyAll)
 end)

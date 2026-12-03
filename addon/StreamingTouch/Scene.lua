@@ -1574,7 +1574,7 @@ do
     local function Near(a, b, tol) return a and b and math.abs(a - b) <= tol end
     mk:SetScript("OnUpdate", function(_, e)
         wait = wait + e
-        if wait < .08 then return end
+        if wait < .15 then return end
         wait = 0
         -- En combat, le jeu peut rendre la vitesse « secrète » (illisible) : alors, bleu (pas sûr).
         local state = "idle"
