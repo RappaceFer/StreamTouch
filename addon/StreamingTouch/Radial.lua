@@ -2094,13 +2094,20 @@ end
 -- Le rond s'ouvre autour du bouton Menu (ou au centre de l'écran) sans jamais sortir de l'écran.
 function R.PlaceRing()
     local main, ring, cfg = R.main, R.ring, R.cfg
-    local scale = main:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    -- 3.27 : le rond peut avoir sa propre taille : tout se compte dans SON échelle.
+    local scale = ring:GetEffectiveScale() / UIParent:GetEffectiveScale()
     local width, height = UIParent:GetWidth() / scale, UIParent:GetHeight() / scale
     local half = ring:GetWidth() / 2
     local x, y
     -- 3.0 : le menu rond s'ouvre au milieu de l'écran (réglage « Menu rond au centre », onglet Ambiance).
     local centered = cfg.open == "center" or (not R.opts.fixed and not (StreamingTouchDB or {}).ringAtKey)
-    if not centered then x, y = main:GetCenter() end
+    if not centered then
+        local mx, my = main:GetCenter()
+        if mx then
+            local k = main:GetEffectiveScale() / ring:GetEffectiveScale()
+            x, y = mx * k, my * k
+        end
+    end
     x, y = x or width / 2, y or height / 2
     if cfg.open == "fixed" then
         -- Toujours affiché : collé à la touche (déjà gardée dans l'écran).
@@ -2415,7 +2422,16 @@ function R.Layout()
         return
     end
     main:Show()
-    main:SetScale(math.max(.5, math.min(2, cfg.scale or 1)))
+    local scale = math.max(.5, math.min(2, cfg.scale or 1))
+    if R.opts.fixed then
+        main:SetScale(scale)
+    else
+        -- 3.27 : le bouton « Menu » a sa propre taille (au départ, la même qu'avant) ; le rond ouvert garde la sienne.
+        if cfg.keyScale == nil then cfg.keyScale = scale end
+        local key = math.max(.4, math.min(2, tonumber(cfg.keyScale) or 1))
+        main:SetScale(key)
+        ring:SetScale(scale / key)
+    end
     main:SetAttribute("keydown", GetCVarBool("ActionButtonUseKeyDown") and true or false)
     local fixed = cfg.open == "fixed"
     main:SetAttribute("fixed", fixed)
@@ -6564,7 +6580,7 @@ function G.Build()
         addon.radial.Apply()
     end)
     home:SetPoint("LEFT", m.hide, "RIGHT", 8, 0)
-    Section(m, "Taille du menu rond", 0, -176, 600)
+    Section(m, "Taille du menu rond (ouvert)", 0, -176, 600)
     m.size = Stepper(m, 0, -200, function()
         local cfg = addon.radial.Config()
         cfg.scale = math.max(.5, (cfg.scale or 1) - .1)
@@ -6577,6 +6593,23 @@ function G.Build()
         G.Refresh()
     end, "100 %", function()
         addon.radial.Config().scale = 1
+        addon.radial.Apply()
+        G.Refresh()
+    end)
+    -- 3.27 : la taille du petit bouton « Menu », à part.
+    Section(m, "Taille du bouton Menu", 0, -246, 600)
+    m.keySize = Stepper(m, 0, -270, function()
+        local cfg = addon.radial.Config()
+        cfg.keyScale = math.max(.4, (tonumber(cfg.keyScale) or cfg.scale or 1) - .1)
+        addon.radial.Apply()
+        G.Refresh()
+    end, function()
+        local cfg = addon.radial.Config()
+        cfg.keyScale = math.min(2, (tonumber(cfg.keyScale) or cfg.scale or 1) + .1)
+        addon.radial.Apply()
+        G.Refresh()
+    end, "100 %", function()
+        addon.radial.Config().keyScale = 1
         addon.radial.Apply()
         G.Refresh()
     end)
@@ -6923,6 +6956,10 @@ function G.Refresh()
     m.show:Paint(not db.radialOff)
     m.hide:Paint(db.radialOff and true or false)
     m.size:SetText(Percent(addon.radial.Config().scale))
+    if m.keySize then
+        local rc = addon.radial.Config()
+        m.keySize:SetText(Percent(tonumber(rc.keyScale) or rc.scale or 1))
+    end
 
     local z = p.pages[4]
     local spellCfg = addon.spells.Config()
