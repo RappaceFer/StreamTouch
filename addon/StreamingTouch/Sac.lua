@@ -9,7 +9,7 @@
 local _, addon = ...
 if not addon or not addon.enabled then return end
 
-local K = {buttons = {}, filter = "all", SIZE = 50, GAP = 7, COLS = 10, PAD = 16}
+local K = {buttons = {}, filter = "all", SIZE = 50, GAP = 7, COLS = 10, PAD = 16, mode = "bags"}
 addon.sac = K
 
 local WHITE, CIRCLE = "Interface\\Buttons\\WHITE8X8", "Interface\\CharacterFrame\\TempPortraitAlphaMask"
@@ -52,6 +52,14 @@ local function Bags()
     for bag = 0, last do list[#list + 1] = bag end
     return list
 end
+-- 3.24 : la banque. La grande case de la banque (-1), puis ses sacs (juste après ceux qu'on porte).
+local function BankBags()
+    local list = {BANK_CONTAINER or -1}
+    local first = (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) + 1
+    for bag = first, first + (NUM_BANKBAGSLOTS or 6) - 1 do list[#list + 1] = bag end
+    return list
+end
+local function ShownBags() return K.mode == "bank" and BankBags() or Bags() end
 -- Famille d'un objet, pour les onglets.
 local function Family(itemID, quality)
     if quality == 0 then return "junk" end
@@ -164,6 +172,14 @@ local function BlizzButton(n)
             local count = _G[name .. "Count"]
             if count then count:SetAlpha(0) end
             b.stBlizz = true
+            b:HookScript("OnEnter", function(self)
+                if self.bag ~= (BANK_CONTAINER or -1) or not BankButtonIDToInvSlotID then return end
+                local ok, inv = pcall(BankButtonIDToInvSlotID, self.slot)
+                if not ok or not inv then return end
+                GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+                pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", inv)
+                GameTooltip:Show()
+            end)
             return b
         end
     end
@@ -346,6 +362,10 @@ function K.Build()
     f.sell = G.Pill(head, 150, 30, "Vendre le gris", function() K.SellJunk() end, "Interface\\Icons\\INV_Misc_Coin_02")
     f.sell:SetPoint("RIGHT", f.sort, "LEFT", -8, 0)
     f.sell:Hide()
+    f.switch = G.Pill(head, 150, 30, "Sacs / Banque", function() K.SetMode(K.mode == "bank" and "bags" or "bank") end,
+        "Interface\\Icons\\INV_Misc_Bag_10_Blue")
+    f.switch:SetPoint("RIGHT", f.sort, "LEFT", -8, 0)
+    f.switch:Hide()
 
     -- Onglets.
     f.tabs = {}
@@ -372,6 +392,8 @@ function K.Build()
     end)
     f:SetScript("OnHide", function()
         GameTooltip:Hide()
+        -- Fermer la fenêtre pendant la banque ferme aussi la banque.
+        if K.bankOpen and CloseBankFrame then pcall(CloseBankFrame) end
         if PlaySound and SOUNDKIT and SOUNDKIT.IG_BACKPACK_CLOSE then pcall(PlaySound, SOUNDKIT.IG_BACKPACK_CLOSE) end
     end)
 end
@@ -390,7 +412,7 @@ function K.Layout()
     local cols = K.COLS
     local step = K.SIZE + K.GAP
     local total, free = 0, 0
-    for _, bag in ipairs(Bags()) do
+    for _, bag in ipairs(ShownBags()) do
         local slots = NumSlots(bag)
         total = total + slots
         free = free + Free(bag)
@@ -436,6 +458,8 @@ function K.Layout()
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 10)
     end
     f.free:SetText(string.format("%d places libres sur %d", free, total))
+    f.title:SetText(K.mode == "bank" and "Banque" or "Sacs")
+    if f.switch then f.switch:SetShown(K.bankOpen and true or false) end
     K.Money()
     for _, t in ipairs(f.tabs) do t:Paint(t.key == K.filter) end
     f.sell:SetShown(MerchantFrame and MerchantFrame:IsShown() or false)
@@ -464,8 +488,15 @@ function K.SetFilter(key)
     K.Layout()
 end
 
+function K.SetMode(mode)
+    if InCombatLockdown() then return end
+    K.mode = mode
+    K.Layout()
+end
+
 function K.Sort()
     local f = CC.SortBags or SortBags
+    if K.mode == "bank" then f = CC.SortBankBags or SortBankBags end
     if f then pcall(f) else Say("ce jeu ne sait pas trier les sacs.") end
 end
 
@@ -530,7 +561,20 @@ function K.Resolve()
     if want then K.frame:Show() else K.frame:Hide() end
 end
 
+function K.HideBlizzBank()
+    local bf = _G.BankFrame
+    if not bf or not K.bankOpen or InCombatLockdown() then return end
+    pcall(function()
+        bf:SetAlpha(0)
+        bf:ClearAllPoints()
+        bf:SetPoint("TOPRIGHT", UIParent, "TOPLEFT", -4000, 0)
+    end)
+end
+
 function K.Hook()
+    if type(UpdateUIPanelPositions) == "function" then
+        hooksecurefunc("UpdateUIPanelPositions", function() if K.bankOpen then pcall(K.HideBlizzBank) end end)
+    end
     if K.hooked then return end
     K.hooked = true
     for _, name in ipairs({"ToggleAllBags", "ToggleBackpack", "ToggleBag"}) do
@@ -568,7 +612,8 @@ end
 
 K.events = CreateFrame("Frame")
 for _, ev in ipairs({"PLAYER_LOGIN", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN", "ITEM_LOCK_CHANGED",
-    "PLAYER_MONEY", "MERCHANT_SHOW", "MERCHANT_CLOSED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED"}) do
+    "PLAYER_MONEY", "MERCHANT_SHOW", "MERCHANT_CLOSED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
+    "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "PLAYERBANKBAGSLOTS_CHANGED"}) do
     pcall(K.events.RegisterEvent, K.events, ev)
 end
 K.events:SetScript("OnEvent", function(_, event)
@@ -585,6 +630,26 @@ K.events:SetScript("OnEvent", function(_, event)
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
         if K.pending and K.frame and K.frame:IsShown() then K.Layout() end
+    elseif event == "BANKFRAME_OPENED" then
+        if not K.On() or InCombatLockdown() then return end
+        K.bankOpen = true
+        K.mode = "bank"
+        if not K.frame then K.Build() end
+        K.HideBlizzBank()
+        C_Timer.After(0, function() pcall(K.HideBlizzBank) end)
+        if K.frame then
+            if K.frame:IsShown() then K.Layout() else K.frame:Show() end
+        end
+    elseif event == "BANKFRAME_CLOSED" then
+        local was = K.bankOpen
+        K.bankOpen = nil
+        K.mode = "bags"
+        if _G.BankFrame then pcall(_G.BankFrame.SetAlpha, _G.BankFrame, 1) end
+        if was and K.frame and K.frame:IsShown() and not InCombatLockdown() then K.frame:Hide() end
+    elseif event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED" then
+        if K.mode == "bank" and K.frame and K.frame:IsShown() then
+            if InCombatLockdown() then K.Refresh() else K.Layout() end
+        end
     elseif event == "MERCHANT_SHOW" or event == "MERCHANT_CLOSED" then
         if K.frame and K.frame.sell then
             K.frame.sell:SetShown(event == "MERCHANT_SHOW")
