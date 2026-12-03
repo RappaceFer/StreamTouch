@@ -623,3 +623,23 @@ do
         end
     end)
 end
+
+-- 3.25 : séance de contrôle. Le jeu note dans Logs\\taint.log chaque fois qu'un addon gêne son interface ;
+-- on l'allume une fois (niveau 1, très léger) pour trouver les vrais conflits. /stdiag off pour l'éteindre.
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function()
+        local db = _G.StreamingTouchDB
+        if type(db) == "table" and not db.taintV325 and SetCVar then
+            db.taintV325 = true
+            pcall(SetCVar, "taintLog", "1")
+        end
+    end)
+    SLASH_STREAMINGTOUCHDIAG1 = "/stdiag"
+    SlashCmdList.STREAMINGTOUCHDIAG = function(arg)
+        local off = (arg or ""):lower():find("off")
+        if SetCVar then pcall(SetCVar, "taintLog", off and "0" or "1") end
+        ST.Say(off and "journal de contrôle éteint." or "journal de contrôle allumé (Logs\\taint.log).")
+    end
+end

@@ -2848,39 +2848,6 @@ function R.PetSlotFor(item, bar)
         if e and name and e.name == name and (not e.token or not mine) then return e end
     end
 end
-function R.PlacePetCommand(token, label)
-    if InCombatLockdown() or not PickupPetAction or not ClearCursor then return end
-    if not (C_SpellBook and C_SpellBook.PickupSpellBookItem and C_SpellBook.HasPetSpells and C_SpellBook.GetSpellBookItemInfo) then return end
-    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Pet
-    if bank == nil then return end
-    R.petTried = R.petTried or {}
-    if R.petTried[token] then return end
-    local want = (_G and _G[token]) or label
-    local bookSlot
-    WalkBook(true, function(e)
-        if not bookSlot and e.bank == bank and e.name and not Secret(e.name) and (e.name == want or e.name == label) then
-            bookSlot = e.index
-        end
-    end)
-    if not bookSlot then return end
-    local empty
-    for s = 1, NUM_PET_ACTION_SLOTS or 10 do
-        if not PetInfo(s) then empty = s break end
-    end
-    R.petTried[token] = true
-    if not empty then
-        Say("« " .. tostring(label) .. " » n'est pas sur la barre du familier du jeu et elle est pleine : libère une case pour qu'il marche.")
-        return
-    end
-    ClearCursor()
-    C_SpellBook.PickupSpellBookItem(bookSlot, bank)
-    PickupPetAction(empty)
-    ClearCursor()
-    if PetInfo(empty) then
-        Say("« " .. tostring(label) .. " » mis dans la case " .. empty .. " de la barre du familier du jeu, pour qu'il marche.")
-        return empty
-    end
-end
 function R.PetState()
     local bar = R.PetBar()
     R.petBar = bar
