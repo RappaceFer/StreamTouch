@@ -1689,7 +1689,7 @@ function R.Build()
         deco.hubRim = Layer("anneau", -3, er, eg, eb, .9)
         deco.hub = Layer("verre", -2, ir, ig, ib, .97)
         deco.hubTicks = Layer("moyeu", -1, er, eg, eb, .45)
-        deco.spins = {Spin(deco.astro, 160), Spin(deco.shine, 6), Spin(deco.hubTicks, -90)}
+        deco.spins = {Spin(deco.astro, 600), Spin(deco.shine, 24), Spin(deco.hubTicks, -420)}
         -- Ouverture : le cadran se déplie (léger zoom) et apparaît en fondu.
         local intro = deco:CreateAnimationGroup()
         local grow = intro:CreateAnimation("Scale")
