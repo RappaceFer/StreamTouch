@@ -3,7 +3,13 @@ package com.limelight.wowtouch;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.PixelCopy;
+import android.view.SurfaceView;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
 import android.graphics.LinearGradient;
@@ -118,6 +124,9 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
         dp = getResources().getDisplayMetrics().density;
         tolerance = ViewConfiguration.get(jeu).getScaledTouchSlop();
         doigts = new Doigts(this, tolerance);
+        // 1.2.7 : taper vite sur l'arc de sorts (autour du joystick caméra) n'ouvre ni sacs ni carte.
+        doigts.zoneSorts = (zx, zy) -> camRayon > 0 && Math.hypot(zx - camX, zy - camY) < camRayon * 3.3f;
+        post(verifMarche);
         doigts.setMarcheProgressive(TouchConfig.marcheProgressive(getContext()));
         pinceau.setTypeface(normal);
         plume.setTypeface(normal);
@@ -420,6 +429,65 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
             gesteCam.reset();
         }
         return false;
+    }
+
+    // ===== 1.2.7 : marche / course toujours juste =====
+    // L'addon peint un petit carré en haut à gauche de l'image : rouge = le jeu marche, vert = il court,
+    // bleu = immobile ou incertain. Pendant que le joystick gauche pousse, on le lit (toutes les 0,3 s) ;
+    // deux lectures de suite qui contredisent l'appli (et pas juste après une bascule) : on renvoie la bascule.
+    private final Runnable verifMarche = this::lireMarche;
+    private final Handler principal = new Handler(Looper.getMainLooper());
+    private Bitmap marcheImage;
+    private boolean marcheLecture;
+    private int marcheDesaccord;
+    private long marcheCorrigee;
+
+    private void lireMarche() {
+        if (jeu.isFinishing() || jeu.isDestroyed()) return;
+        principal.postDelayed(verifMarche, 300);
+        if (Build.VERSION.SDK_INT < 24 || marcheLecture || doigts == null) return;
+        if (!doigts.joystickBouge()) { marcheDesaccord = 0; return; }
+        if (doigts.depuisMarche() < 700_000_000L || SystemClock.uptimeMillis() - marcheCorrigee < 900) return;
+        SurfaceView vue = jeu.vueFlux();
+        if (vue == null || vue.getHolder() == null || vue.getHolder().getSurface() == null
+                || !vue.getHolder().getSurface().isValid()) return;
+        Rect cadre = vue.getHolder().getSurfaceFrame();
+        int W = cadre.width(), H = cadre.height();
+        int gw = pc.ecranJeu.width, gh = pc.ecranJeu.height;
+        if (W <= 0 || H <= 0 || gw <= 0 || gh <= 0) return;
+        int x0 = (int) (3f * W / gw), y0 = (int) (3f * H / gh);
+        int x1 = Math.max(x0 + 1, (int) Math.ceil(6f * W / gw)), y1 = Math.max(y0 + 1, (int) Math.ceil(6f * H / gh));
+        if (marcheImage == null || marcheImage.getWidth() != x1 - x0 || marcheImage.getHeight() != y1 - y0)
+            marcheImage = Bitmap.createBitmap(x1 - x0, y1 - y0, Bitmap.Config.ARGB_8888);
+        final Bitmap image = marcheImage;
+        marcheLecture = true;
+        try {
+            PixelCopy.request(vue, new Rect(x0, y0, x1, y1), image, resultat -> {
+                marcheLecture = false;
+                if (resultat != PixelCopy.SUCCESS) return;
+                long r = 0, g = 0, b = 0;
+                int n = 0;
+                for (int yy = 0; yy < image.getHeight(); yy++) {
+                    for (int xx = 0; xx < image.getWidth(); xx++) {
+                        int c = image.getPixel(xx, yy);
+                        r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255; n++;
+                    }
+                }
+                if (n == 0) return;
+                r /= n; g /= n; b /= n;
+                int etat = (r > 150 && g < 110 && b < 110) ? 1 : (g > 150 && r < 110 && b < 110) ? 2 : 0;
+                if (etat == 0 || !doigts.joystickBouge()) { marcheDesaccord = 0; return; }
+                boolean jeuMarche = etat == 1;
+                if (jeuMarche == doigts.enMarche()) { marcheDesaccord = 0; return; }
+                if (++marcheDesaccord >= 2) {
+                    marcheDesaccord = 0;
+                    marcheCorrigee = SystemClock.uptimeMillis();
+                    doigts.corrigeMarche();
+                }
+            }, principal);
+        } catch (RuntimeException e) {
+            marcheLecture = false;
+        }
     }
 
     private void lacherCamera() {

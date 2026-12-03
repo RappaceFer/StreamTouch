@@ -80,6 +80,10 @@ public final class Doigts {
     private float toucherX, toucherY;
     private boolean sacsEnAttente;
     private int quatrieme = -1;
+    /** 1.2.7 : la zone des sorts (l'arc autour du joystick caméra) : là, taper vite ne compte pas pour sacs / carte. */
+    public java.util.function.BiPredicate<Float, Float> zoneSorts;
+    /** 1.2.7 : heure (nanosecondes) de la dernière touche « marcher / courir » envoyée. */
+    private long marcheDepuis;
     /** Heure du dernier geste « 3 touchers » : les clics de ces touchers ne partent pas dans le jeu. */
     private long dernierGeste = -100000;
     private static final long TOUCHERS_MS = 380, ATTENTE_4E_MS = 330;
@@ -132,7 +136,8 @@ public final class Doigts {
             } else if (paireA != -1) {
                 doigt.utilise = true;
             } else if (glisseur != -1) doigt.utilise = true;
-            else if (sacsEnAttente && maintenant - toucherLeve < ATTENTE_4E_MS && seul(id)) {
+            else if (sacsEnAttente && maintenant - toucherLeve < ATTENTE_4E_MS && seul(id)
+                    && (zoneSorts == null || !zoneSorts.test(x, y))) {
                 sacsEnAttente = false;
                 quatrieme = id;
                 doigt.utilise = true;
@@ -322,6 +327,10 @@ public final class Doigts {
 
     /** Un toucher bref d'un doigt sur l'écran : rapide et au même endroit que le précédent, il compte. */
     private void compteToucher(Doigt d) {
+        if (zoneSorts != null && zoneSorts.test(d.x, d.y)) {
+            touchers = 0;
+            return;
+        }
         boolean suite = touchers > 0 && d.pose - toucherPose < TOUCHERS_MS
                 && Math.hypot(d.x - toucherX, d.y - toucherY) < tolerance * 4;
         touchers = suite ? touchers + 1 : 1;
@@ -348,8 +357,21 @@ public final class Doigts {
         }
     }
 
+    /** Le jeu marche (selon l'appli). */
+    public boolean enMarche() { return marche; }
+    /** Le joystick gauche est tenu et pousse dans une direction. */
+    public boolean joystickBouge() {
+        return joystick != -1 && (enfoncees[Touche.AVANCER.ordinal()] || enfoncees[Touche.RECULER.ordinal()]
+                || enfoncees[Touche.GAUCHE.ordinal()] || enfoncees[Touche.DROITE.ordinal()]);
+    }
+    /** Nanosecondes depuis la dernière touche « marcher / courir ». */
+    public long depuisMarche() { return System.nanoTime() - marcheDepuis; }
+    /** Le jeu n'est pas dans l'allure attendue : on renvoie la bascule (sans changer ce que l'appli veut). */
+    public void corrigeMarche() { pression(Touche.MARCHE); }
+
     private void pression(Touche t) {
         if (t == null) return;
+        if (t == Touche.MARCHE) marcheDepuis = System.nanoTime();
         sortie.touche(t, true);
         sortie.touche(t, false);
     }

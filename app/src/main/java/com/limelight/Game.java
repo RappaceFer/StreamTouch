@@ -205,6 +205,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean waitingForAllModifiersUp = false;
     private int specialKeyCode = KeyEvent.KEYCODE_UNKNOWN;
     private StreamView streamView;
+    /** StreamTouch 1.2.7 : la vue de l'image du jeu (pour lire le point marche / course de l'addon). */
+    public android.view.SurfaceView vueFlux() { return streamView; }
     private long lastAbsTouchUpTime = 0;
     private long lastAbsTouchDownTime = 0;
     private float lastAbsTouchUpX, lastAbsTouchUpY;
