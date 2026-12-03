@@ -12,7 +12,7 @@ if not addon or not addon.enabled then return end
 local K = {buttons = {}, filter = "all", SIZE = 50, GAP = 7, COLS = 10, PAD = 16, mode = "bags"}
 addon.sac = K
 
-local WHITE, CIRCLE = "Interface\\Buttons\\WHITE8X8", "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+local WHITE, CIRCLE = "Interface\\Buttons\\WHITE8X8", (addon.CIRCLE or "Interface\\CharacterFrame\\TempPortraitAlphaMask")
 local function Say(text) addon.Say(text) end
 local function DB()
     StreamingTouchDB = StreamingTouchDB or {}

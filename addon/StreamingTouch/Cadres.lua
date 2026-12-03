@@ -6,7 +6,7 @@ local _, addon = ...
 if not addon or not addon.enabled then return end
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+local CIRCLE = (addon.CIRCLE or "Interface\\CharacterFrame\\TempPortraitAlphaMask")
 local BAR = "Interface\\TargetingFrame\\UI-StatusBar"
 local function Say(text) addon.Say(text) end
 local function Secret(v) return issecretvalue ~= nil and issecretvalue(v) or false end

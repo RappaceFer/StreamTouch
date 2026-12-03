@@ -7,6 +7,19 @@
 -- Et les barres du jeu, cachées au choix (barres d'action, familier et postures, micro-menu, sacs).
 -- L'arc de sorts, le menu rond et la fenêtre de réglages sont dans Radial.lua.
 local _, ST = ...
+
+-- 3.26 : textures haute définition (Media\cercle, anneau, plaque, halo) : cercles nets à toute taille.
+-- Un fichier ajouté pendant que le jeu tourne n'est vu qu'après avoir relancé le jeu : tant qu'il ne
+-- l'est pas, on garde l'ancien cercle du jeu.
+ST.MEDIA = "Interface\\AddOns\\StreamingTouch\\Media\\"
+do
+    local probe = UIParent:CreateTexture()
+    local ok, loaded = pcall(probe.SetTexture, probe, ST.MEDIA .. "cercle")
+    ST.HD = ok and loaded ~= false and probe:GetTexture() ~= nil
+    probe:SetTexture(nil)
+    probe:Hide()
+end
+ST.CIRCLE = ST.HD and (ST.MEDIA .. "cercle") or "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 ST.enabled = true
 ST.CHAT_ROWS = 4
 
@@ -317,11 +330,11 @@ local function SizeKey()
     sizeKey:SetFrameStrata("MEDIUM")
     if sizeKey.SetHitRectInsets then sizeKey:SetHitRectInsets(-9, -9, -9, -9) end
     local rim = sizeKey:CreateTexture(nil, "BACKGROUND")
-    rim:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    rim:SetTexture(ST.CIRCLE)
     rim:SetVertexColor(1, .82, .32, .95)
     rim:SetAllPoints()
     local face = sizeKey:CreateTexture(nil, "BORDER")
-    face:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    face:SetTexture(ST.CIRCLE)
     face:SetVertexColor(.03, .07, .15, .9)
     face:SetPoint("CENTER")
     face:SetSize(26, 26)

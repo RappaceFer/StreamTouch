@@ -564,7 +564,7 @@ local function Alert(key, icon, text, r, g, b)
         f.icon:SetTexCoord(.08, .92, .08, .92)
         for _, t in ipairs({f.ring, f.icon}) do
             local m = f:CreateMaskTexture()
-            m:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            m:SetTexture((addon.CIRCLE or "Interface\\CharacterFrame\\TempPortraitAlphaMask"), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
             m:SetAllPoints(t)
             t:AddMaskTexture(m)
         end
