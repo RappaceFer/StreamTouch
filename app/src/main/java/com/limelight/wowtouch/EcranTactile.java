@@ -578,6 +578,8 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
             case CARTE: return TouchKey.KEY_M;
             case COURSE: return TouchKey.KEY_NUMLOCK;
             case MARCHE: return TouchKey.KEY_DIVIDE;
+            case PAGE_PREC: return TouchKey.KEY_F9;
+            case PAGE_SUIV: return TouchKey.KEY_F11;
             // Couche 2 : l'addon Streaming Touch relie F12 à la deuxième page de l'arc de sorts.
             case COUCHE: return TouchKey.KEY_F12;
             default: return TouchKey.KEY_ESC;

@@ -17,7 +17,7 @@ import java.util.Map;
  */
 public final class Doigts {
     public enum Touche { AVANCER, RECULER, GAUCHE, DROITE, SAUT, CIBLE, UTILISER, SACS, CARTE, ECHAP, MENU,
-        CADAVRE, CLAVIER, COURSE, METIERS, TALENTS, COUCHE, MARCHE }
+        CADAVRE, CLAVIER, COURSE, METIERS, TALENTS, COUCHE, MARCHE, PAGE_PREC, PAGE_SUIV }
     public enum Endroit { JOYSTICK, ECRAN, SAUT, CIBLE, UTILISER, SACS, CARTE, ECHAP, MENU, CLAVIER, METIERS,
         TALENTS, COUCHE }
 
@@ -46,6 +46,8 @@ public final class Doigts {
     static final float SEUIL = .24f;
 
     private static final class Doigt {
+        /** 1.2.9 : glissé commencé sur l'arc de sorts (change de page, ne bouge pas la caméra). */
+        boolean balayage;
         final Endroit endroit;
         final float departX, departY;
         final long pose;
@@ -255,6 +257,12 @@ public final class Doigts {
             return;
         }
         if (d.utilise || d.endroit != Endroit.ECRAN || !d.glisse) return;
+        // 1.2.9 : un glissé qui part de l'arc de sorts ne tourne pas la caméra et n'appuie sur rien :
+        // au lever, gauche = page précédente, droite = page suivante.
+        if (d.balayage || (glisseur == -1 && zoneSorts != null && zoneSorts.test(d.departX, d.departY))) {
+            d.balayage = true;
+            return;
+        }
         if (glisseur == -1) {
             glisseur = id;
             sortie.glisser(d.departX, d.departY, true);
@@ -299,6 +307,13 @@ public final class Doigts {
             quatrieme = -1;
             touchers = 0;
             if (!d.glisse) pression(Touche.CARTE);
+            majMaintenues();
+            return;
+        }
+        if (d.balayage) {
+            float dx = d.x - d.departX, dy = d.y - d.departY;
+            if (Math.abs(dx) > tolerance * 3 && Math.abs(dx) > Math.abs(dy) * .7f)
+                pression(dx > 0 ? Touche.PAGE_SUIV : Touche.PAGE_PREC);
             majMaintenues();
             return;
         }

@@ -1608,6 +1608,22 @@ function R.Build()
             b:Hide()
             R.arrows[i] = b
         end
+        -- 3.31 : glisser sur l'arc dans l'appli = F9 (page précédente) ou F11 (page suivante).
+        R.pageKeys = {}
+        for i, info in ipairs({{-1, "F9"}, {1, "F11"}}) do
+            local k = CreateFrame("Button", "StreamingTouchPage" .. R.opts.suffix .. i, UIParent, "SecureHandlerClickTemplate")
+            k:RegisterForClicks("AnyDown")
+            k:SetSize(1, 1)
+            k:SetPoint("TOPLEFT")
+            k:SetFrameRef("ring", ring)
+            k:SetAttribute("step", info[1])
+            k:SetAttribute("_onclick", R.STEP)
+            k:HookScript("OnClick", function()
+                C_Timer.After(0, function() if R.ring then pcall(R.Mark, R.ring:GetAttribute("current")) end end)
+            end)
+            if SetOverrideBindingClick then SetOverrideBindingClick(k, true, info[2], k:GetName(), "LeftButton") end
+            R.pageKeys[i] = k
+        end
         -- CH : couche 2 (bouton « 2 » de l'appli = F12 maintenue) et page automatique en combat.
         local layer = CreateFrame("Button", "StreamingTouchLayer" .. R.opts.suffix, UIParent, "SecureHandlerClickTemplate")
         layer:RegisterForClicks("AnyDown", "AnyUp")
@@ -1690,7 +1706,7 @@ function R.Build()
         deco.hubRim = Layer("anneau", -3, er, eg, eb, .9)
         deco.hub = Layer("verre", -2, ir, ig, ib, .97)
         deco.hubTicks = Layer("moyeu", -1, er, eg, eb, .45)
-        deco.spins = {Spin(deco.astro, 600), Spin(deco.shine, 24), Spin(deco.hubTicks, -420)}
+        deco.spins = {Spin(deco.astro, 2400), Spin(deco.shine, 75), Spin(deco.hubTicks, -2000)}
         -- Ouverture : le cadran se déplie (léger zoom) et apparaît en fondu.
         local intro = deco:CreateAnimationGroup()
         local grow = intro:CreateAnimation("Scale")
@@ -2064,12 +2080,6 @@ function R.NewItem()
     SecureHandlerWrapScript(b, "OnClick", R.main, R.PRE, R.POST)
     if R.opts.fixed then
         R.WatchCD(b.cooldown, b.icon, b)
-        b:RegisterForDrag("LeftButton")
-        SecureHandlerWrapScript(b, "OnDragStart", R.main, R.SWIPE)
-        -- La page a changé : les onglets suivent.
-        b:HookScript("OnDragStart", function()
-            C_Timer.After(0, function() if R.ring then pcall(R.Mark, R.ring:GetAttribute("current")) end end)
-        end)
     end
     b:HookScript("OnEnter", function(self) R.Tooltip(self) end)
     b:HookScript("OnLeave", function(self) R.HideTooltip(self) end)
