@@ -1650,6 +1650,67 @@ function R.Build()
     ring.plate = Disc(ring, -5, TC("ringPlate"))
     ring.edge2 = Disc(ring, -4, TC("ringEdge2"))
     ring.inner = Disc(ring, -3, TC("ringInner"))
+    -- 3.29 : menu rond « astrolabe ». Un cadran de luxe : anneau de métal, plateau de verre profond,
+    -- graduations gravées qui tournent lentement, un éclat de lumière qui fait le tour de l'anneau,
+    -- un moyeu gravé qui tourne en sens inverse, un halo doré ; il s'ouvre en se dépliant.
+    if not R.opts.fixed and addon.HD then
+        local M = addon.MEDIA
+        local er, eg, eb = TC("ringEdge")
+        local pr, pg, pb = TC("ringPlate")
+        local ir, ig, ib = TC("ringInner")
+        for _, disc in ipairs({ring.edge, ring.plate, ring.edge2, ring.inner}) do disc:SetAlpha(0) end
+        local deco = CreateFrame("Frame", nil, ring)
+        deco:SetAllPoints(ring)
+        deco:SetFrameLevel(ring:GetFrameLevel())
+        deco:EnableMouse(false)
+        local function Layer(file, sub, r, g, b, a, add)
+            local tex = deco:CreateTexture(nil, "BACKGROUND", nil, sub)
+            tex:SetTexture(M .. file)
+            tex:SetPoint("CENTER")
+            tex:SetVertexColor(r, g, b, a)
+            if add then tex:SetBlendMode("ADD") end
+            if tex.SetSnapToPixelGrid then pcall(tex.SetSnapToPixelGrid, tex, false) end
+            if tex.SetTexelSnappingBias then pcall(tex.SetTexelSnappingBias, tex, 0) end
+            return tex
+        end
+        local function Spin(tex, seconds)
+            local group = tex:CreateAnimationGroup()
+            local rot = group:CreateAnimation("Rotation")
+            rot:SetDegrees(seconds > 0 and -360 or 360)
+            rot:SetDuration(math.abs(seconds))
+            group:SetLooping("REPEAT")
+            return group
+        end
+        deco.glow = Layer("halo", -8, er, eg, eb, .26, true)
+        deco.rim = Layer("anneau", -7, er, eg, eb, 1)
+        deco.plate = Layer("verre", -6, pr, pg, pb, .96)
+        deco.astro = Layer("astrolabe", -5, er, eg, eb, .55)
+        deco.shine = Layer("eclat", -4, 1, .95, .8, .85, true)
+        deco.hubRim = Layer("anneau", -3, er, eg, eb, .9)
+        deco.hub = Layer("verre", -2, ir, ig, ib, .97)
+        deco.hubTicks = Layer("moyeu", -1, er, eg, eb, .45)
+        deco.spins = {Spin(deco.astro, 160), Spin(deco.shine, 6), Spin(deco.hubTicks, -90)}
+        -- Ouverture : le cadran se déplie (léger zoom) et apparaît en fondu.
+        local intro = deco:CreateAnimationGroup()
+        local grow = intro:CreateAnimation("Scale")
+        if grow.SetScaleFrom then grow:SetScaleFrom(.86, .86) grow:SetScaleTo(1, 1)
+        elseif grow.SetFromScale then grow:SetFromScale(.86, .86) grow:SetToScale(1, 1) end
+        grow:SetDuration(.22)
+        if grow.SetSmoothing then grow:SetSmoothing("OUT") end
+        local fade = intro:CreateAnimation("Alpha")
+        if fade.SetFromAlpha then fade:SetFromAlpha(0) fade:SetToAlpha(1) end
+        fade:SetDuration(.18)
+        deco.intro = intro
+        ring.deco = deco
+        ring:HookScript("OnShow", function()
+            deco.intro:Stop()
+            deco.intro:Play()
+            for _, s in ipairs(deco.spins) do s:Play() end
+        end)
+        ring:HookScript("OnHide", function()
+            for _, s in ipairs(deco.spins) do s:Stop() end
+        end)
+    end
     ring.title = ring:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     ring.title:SetPoint("CENTER", 0, 18)
     ring.title:SetWidth(90)
@@ -2501,6 +2562,19 @@ function R.Layout()
     ring.edge2:SetSize(mid * 2, mid * 2)
     ring.plate:SetSize(outer * 2 - 5, outer * 2 - 5)
     ring.inner:SetSize(mid * 2 - 3, mid * 2 - 3)
+    local deco = ring.deco
+    if deco then
+        local rim = math.max(5, outer * .062)
+        deco.glow:SetSize(outer * 2.6, outer * 2.6)
+        deco.rim:SetSize(outer * 2, outer * 2)
+        deco.plate:SetSize((outer - rim) * 2, (outer - rim) * 2)
+        deco.astro:SetSize(outer * 2 * .93, outer * 2 * .93)
+        deco.shine:SetSize(outer * 2, outer * 2)
+        local rim2 = math.max(4, mid * .085)
+        deco.hubRim:SetSize(mid * 2, mid * 2)
+        deco.hub:SetSize((mid - rim2) * 2, (mid - rim2) * 2)
+        deco.hubTicks:SetSize((mid - rim2) * 2 * .96, (mid - rim2) * 2 * .96)
+    end
     if ring.shadow then
         ring.shadow:SetSize(outer * 2 + 18, outer * 2 + 18)
         ring.shadow:SetShown(not fixed)
