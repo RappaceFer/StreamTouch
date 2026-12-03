@@ -4745,6 +4745,23 @@ function Q.Build()
     -- Fermée par un sort (code sûr) : la poignée s'éteint quand même.
     bar:HookScript("OnHide", function() if Q.handle then Q.PaintHandle() end end)
     bar:HookScript("OnShow", function() if Q.handle then Q.PaintHandle() end end)
+    -- 3.27.1 : enquête « Divers s'ouvre tout seul » : qui était sous le doigt quand la barre s'est ouverte.
+    bar:HookScript("OnShow", function()
+        pcall(function()
+            local db = StreamingTouchDB
+            if type(db) ~= "table" then return end
+            local focus
+            if GetMouseFoci then focus = GetMouseFoci()[1] elseif GetMouseFocus then focus = GetMouseFocus() end
+            local name = focus and (focus.GetName and focus:GetName()) or tostring(focus)
+            local parent = focus and focus.GetParent and focus:GetParent()
+            local pname = parent and parent.GetName and parent:GetName() or "?"
+            local info = focus and focus.GetAttribute and (tostring(focus:GetAttribute("type")) .. "|" .. tostring(focus:GetAttribute("macrotext"))) or ""
+            db.diversLog = db.diversLog or {}
+            table.insert(db.diversLog, date("%H:%M:%S") .. " sous le doigt : " .. tostring(name) .. " (dans " .. tostring(pname) .. ") " .. info
+                .. " | " .. (debugstack and debugstack(2, 6, 0) or ""))
+            while #db.diversLog > 15 do table.remove(db.diversLog, 1) end
+        end)
+    end)
     local h = CreateFrame("Button", "StreamingTouchBarrePoignee", f, "SecureHandlerClickTemplate")
     h:RegisterForClicks("AnyUp")
     h:SetFrameRef("bar", bar)
