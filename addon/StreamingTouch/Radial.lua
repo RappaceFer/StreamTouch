@@ -2510,9 +2510,9 @@ function R.Layout()
     ring.edge2:SetSize(mid * 2, mid * 2)
     if ring.hd then
         -- Le plateau laisse voir la bande de métal de l'anneau (environ 9 % du rayon, jamais moins de 6 px).
-        local rim = math.max(6, outer * .09)
+        local rim = math.max(5, outer * .062)
         ring.plate:SetSize(outer * 2 - rim * 2, outer * 2 - rim * 2)
-        local rim2 = math.max(4, mid * .1)
+        local rim2 = math.max(4, mid * .085)
         ring.inner:SetSize(mid * 2 - rim2 * 2, mid * 2 - rim2 * 2)
         ring.glow:SetSize(outer * 2 * 1.3, outer * 2 * 1.3)
     else
