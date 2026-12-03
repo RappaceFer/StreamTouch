@@ -1576,12 +1576,15 @@ do
         wait = wait + e
         if wait < .08 then return end
         wait = 0
-        local ok, cur, run = pcall(GetUnitSpeed, "player")
+        -- En combat, le jeu peut rendre la vitesse « secrète » (illisible) : alors, bleu (pas sûr).
         local state = "idle"
-        if ok and cur and cur > .1 then
-            if Near(cur, 2.5, .06) and run and run > 4 then state = "walk"
-            elseif run and run > 3 and Near(cur, run, run * .04) then state = "run" end
-        end
+        pcall(function()
+            local cur, run = GetUnitSpeed("player")
+            if issecretvalue and (issecretvalue(cur) or issecretvalue(run)) then return end
+            if type(cur) ~= "number" or type(run) ~= "number" or cur <= .1 then return end
+            if Near(cur, 2.5, .06) and run > 4 then state = "walk"
+            elseif run > 3 and Near(cur, run, run * .04) then state = "run" end
+        end)
         if state ~= last then
             last = state
             if state == "walk" then tex:SetVertexColor(1, 0, 0, 1)
