@@ -1650,31 +1650,6 @@ function R.Build()
     ring.plate = Disc(ring, -5, TC("ringPlate"))
     ring.edge2 = Disc(ring, -4, TC("ringEdge2"))
     ring.inner = Disc(ring, -3, TC("ringInner"))
-    -- 3.26 : menu rond en haute définition. Anneaux de métal (lumière venant du haut, reflets fins),
-    -- plateau bombé avec un reflet doux, halo lumineux autour, et une ouverture en fondu.
-    if not R.opts.fixed and addon.HD then
-        local M = addon.MEDIA
-        local er, eg, eb = TC("ringEdge")
-        ring.edge:SetTexture(M .. "anneau")
-        ring.edge:SetVertexColor(er, eg, eb, 1)
-        ring.edge2:SetTexture(M .. "anneau")
-        ring.edge2:SetVertexColor(er, eg, eb, .9)
-        ring.plate:SetTexture(M .. "plaque")
-        ring.inner:SetTexture(M .. "plaque")
-        ring.glow = ring:CreateTexture(nil, "BACKGROUND", nil, -7)
-        ring.glow:SetTexture(M .. "halo")
-        ring.glow:SetBlendMode("ADD")
-        ring.glow:SetVertexColor(er, eg, eb, .32)
-        ring.glow:SetPoint("CENTER")
-        ring.hd = true
-        local intro = ring:CreateAnimationGroup()
-        local fade = intro:CreateAnimation("Alpha")
-        if fade.SetFromAlpha then fade:SetFromAlpha(0) fade:SetToAlpha(1) end
-        fade:SetDuration(.16)
-        if fade.SetSmoothing then fade:SetSmoothing("OUT") end
-        ring.intro = intro
-        ring:HookScript("OnShow", function(self) if self.intro then self.intro:Stop() self.intro:Play() end end)
-    end
     ring.title = ring:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     ring.title:SetPoint("CENTER", 0, 18)
     ring.title:SetWidth(90)
@@ -2524,17 +2499,8 @@ function R.Layout()
     ring:SetSize(outer * 2, outer * 2)
     ring.edge:SetSize(outer * 2, outer * 2)
     ring.edge2:SetSize(mid * 2, mid * 2)
-    if ring.hd then
-        -- Le plateau laisse voir la bande de métal de l'anneau (environ 9 % du rayon, jamais moins de 6 px).
-        local rim = math.max(5, outer * .062)
-        ring.plate:SetSize(outer * 2 - rim * 2, outer * 2 - rim * 2)
-        local rim2 = math.max(4, mid * .085)
-        ring.inner:SetSize(mid * 2 - rim2 * 2, mid * 2 - rim2 * 2)
-        ring.glow:SetSize(outer * 2 * 1.3, outer * 2 * 1.3)
-    else
-        ring.plate:SetSize(outer * 2 - 5, outer * 2 - 5)
-        ring.inner:SetSize(mid * 2 - 3, mid * 2 - 3)
-    end
+    ring.plate:SetSize(outer * 2 - 5, outer * 2 - 5)
+    ring.inner:SetSize(mid * 2 - 3, mid * 2 - 3)
     if ring.shadow then
         ring.shadow:SetSize(outer * 2 + 18, outer * 2 + 18)
         ring.shadow:SetShown(not fixed)

@@ -21,7 +21,7 @@ end
 
 Sc.DEFAULT = {on = true, delay = 3, chat = true, guide = true, quests = true, minimap = false,
     meterPeace = true, vignette = true, procs = true, bags = false, under = true, keepStep = true, recap = true, wave = true,
-    petAlert = true, aspectAlert = true, ammo = true, session = true, guideTop = true}
+    ammo = true, session = true, guideTop = true}
 
 function Sc.Config()
     local db = DB()
@@ -184,7 +184,6 @@ function Sc.Apply(fight)
     local cfg = Sc.Config()
     if not cfg.on then fight = false end
     Sc.fight = fight
-    pcall(Sc.AspectCheck, fight)
     for key, get in pairs(Sc.GROUPS) do
         local target
         if key == "meter" then
@@ -481,9 +480,6 @@ function Sc.Loot(msg)
 end
 
 -- ===== 3.6 : le compagnon du chasseur ==========================================================
--- 1. Familier en danger : sous 40 % de vie, Guérison du familier respire en rouge sur l'arc et la barre
---    (ou, s'il n'y est pas, une petite alerte apparaît près de l'arc).
--- 2. Rappel d'aspect : au début d'un combat sans aspect actif, une icône te le rappelle.
 -- 3. Munitions : le nombre de flèches / balles sur le bouton Tir automatique (orange sous 200, rouge sous 50).
 -- 4. Session : XP par heure et temps avant le prochain niveau, au centre du menu rond (et /stsession).
 local function SpellNameOf(id)
@@ -533,183 +529,6 @@ local function Pulse(b, key, on, r, g, bl)
     if not t.anim:IsPlaying() then t.anim:Play() end
     return t
 end
--- Petite alerte flottante près de l'arc (quand le bouton n'est ni sur l'arc ni sur la barre).
-local function Alert(key, icon, text, r, g, b)
-    Sc.alerts = Sc.alerts or {}
-    local f = Sc.alerts[key]
-    if not f then
-        if false then
-            -- 3.14 : l'alerte familier est un vrai bouton : on la touche, Guérison du familier part
-            -- (par son nom : toujours le meilleur rang appris, mis à jour tout seul).
-            f = CreateFrame("Button", "StreamingTouchPetMend", UIParent, "SecureActionButtonTemplate")
-            f:RegisterForClicks("AnyUp", "AnyDown")
-            f:SetAttribute("type", "spell")
-            f.secure = true
-            -- En combat il reste là (transparent tant que le familier va bien) ; hors combat, il n'apparaît
-            -- qu'au besoin.
-            RegisterStateDriver(f, "visibility", "[@pet,exists,nodead,combat] show; hide")
-        else
-            f = CreateFrame("Frame", nil, UIParent)
-            f:EnableMouse(false)
-        end
-        f:SetFrameStrata("MEDIUM")
-        f:SetSize(52, 52)
-        f.ring = f:CreateTexture(nil, "BACKGROUND")
-        f.ring:SetTexture("Interface\\Buttons\\WHITE8X8")
-        f.ring:SetSize(52, 52)
-        f.ring:SetPoint("CENTER")
-        f.icon = f:CreateTexture(nil, "ARTWORK")
-        f.icon:SetSize(44, 44)
-        f.icon:SetPoint("CENTER")
-        f.icon:SetTexCoord(.08, .92, .08, .92)
-        for _, t in ipairs({f.ring, f.icon}) do
-            local m = f:CreateMaskTexture()
-            m:SetTexture((addon.CIRCLE or "Interface\\CharacterFrame\\TempPortraitAlphaMask"), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-            m:SetAllPoints(t)
-            t:AddMaskTexture(m)
-        end
-        f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        f.text:SetPoint("TOP", f, "BOTTOM", 0, -2)
-        local grp = f:CreateAnimationGroup()
-        grp:SetLooping("BOUNCE")
-        local s = grp:CreateAnimation("Scale")
-        if s.SetScaleFrom then s:SetScaleFrom(1, 1) s:SetScaleTo(1.12, 1.12) elseif s.SetScale then s:SetScale(1.12, 1.12) end
-        s:SetDuration(.5)
-        f.anim = grp
-        f:Hide()
-        Sc.alerts[key] = f
-    end
-    f.icon:SetTexture(icon)
-    f.ring:SetVertexColor(r, g, b, 1)
-    f.text:SetText(text)
-    f.text:SetTextColor(r, g, b)
-    -- Place : au-dessus de l'arc de sorts (centre du joystick caméra), les alertes côte à côte.
-    local S = addon.spells
-    local x, y = UIParent:GetWidth() * .8, UIParent:GetHeight() * .5
-    if S and S.main then
-        local cx, cy = S.main:GetCenter()
-        if cx then
-            local k = S.main:GetEffectiveScale() / UIParent:GetEffectiveScale()
-            x, y = cx * k - 40, cy * k + 190
-        end
-    end
-    local slot = key == "pet" and 0 or 1
-    if f.secure and InCombatLockdown() then return f end
-    if f.secure then
-        local mend = SpellNameOf(136)
-        if f:GetAttribute("spell") ~= mend then f:SetAttribute("spell", mend) end
-    end
-    f:ClearAllPoints()
-    f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x - slot * 66, y)
-    return f
-end
-local function ShowAlert(f, on)
-    if not f then return end
-    if f.secure then
-        if InCombatLockdown() then
-            f:SetAlpha(on and 1 or 0)
-        elseif on then
-            f:SetAlpha(1)
-            f:Show()
-        else
-            f:Hide()
-        end
-        if on and not f.anim:IsPlaying() then f.anim:Play() elseif not on then f.anim:Stop() end
-        return
-    end
-    if on then
-        if not f:IsShown() then f:Show() f.anim:Play() end
-    elseif f:IsShown() then
-        f.anim:Stop()
-        f:Hide()
-    end
-end
-
--- 1. Familier en danger. Vie lisible : on compare ; vie « secrète » (en combat, selon le jeu) :
--- une courbe de couleur du jeu donne directement la teinte (transparente au-dessus de 40 %).
-function Sc.PetCurve()
-    if Sc.curve ~= nil then return Sc.curve end
-    Sc.curve = false
-    pcall(function()
-        if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and UnitHealthPercent and CreateColor) then return end
-        local c = C_CurveUtil.CreateColorCurve()
-        if c.SetType and Enum and Enum.LuaCurveType then c:SetType(Enum.LuaCurveType.Step) end
-        c:AddPoint(0, CreateColor(1, .22, .16, 1))
-        c:AddPoint(.4, CreateColor(1, .22, .16, 0))
-        Sc.curve = c
-    end)
-    return Sc.curve
-end
-function Sc.PetState()
-    if not UnitExists("pet") or UnitIsDead("pet") then return false end
-    local okH, h = pcall(UnitHealth, "pet")
-    local okM, m = pcall(UnitHealthMax, "pet")
-    if okH and okM and not Secret(h) and not Secret(m) and type(h) == "number" and type(m) == "number" and m > 0 then
-        return h / m < .4
-    end
-    return "secret"
-end
-function Sc.PetDanger()
-    local cfg = Sc.Config()
-    local mend = SpellNameOf(136)
-    local state = (cfg.petAlert and IsHunter()) and Sc.PetState() or false
-    local color
-    if state == "secret" then
-        local curve = Sc.PetCurve()
-        if curve then
-            local ok, c = pcall(UnitHealthPercent, "pet", true, curve)
-            if ok and c then color = c end
-        end
-        if not color then state = false end
-    end
-    local onArc = false
-    EachButton(function(b)
-        local match = mend and b:IsVisible() and b.spell == mend
-        if match then onArc = true end
-        local t = Pulse(b, "stPet", match and state and true or false, 1, .22, .16)
-        if t and match and color then pcall(t.SetVertexColor, t, color:GetRGBA()) end
-    end)
-    local f = Alert("pet", "Interface\\Icons\\Ability_Hunter_MendPet", "Familier !", 1, .3, .25)
-    ShowAlert(f, state and not onArc and true or false)
-    -- Vie secrète : l'alerte est là mais transparente tant que le familier va bien (la couleur du jeu décide).
-    if not f then return end
-    if color and f:IsShown() then
-        pcall(f.ring.SetVertexColor, f.ring, color:GetRGBA())
-        pcall(f.icon.SetVertexColor, f.icon, color:GetRGBA())
-        pcall(f.text.SetTextColor, f.text, color:GetRGBA())
-    elseif f:IsShown() then
-        f.icon:SetVertexColor(1, 1, 1, 1)
-    end
-end
-
--- 2. Rappel d'aspect (chasseur) : un aspect actif ? (lisible hors combat et au tout début du combat).
-Sc.ASPECTS = {13165, 13163, 5118, 13159, 13161, 20043, 34074, 61846}
-function Sc.AspectOn()
-    local S = addon.spells
-    if not (S and S.IsActive) then return true end
-    local known = false
-    for _, id in ipairs(Sc.ASPECTS) do
-        local name = SpellNameOf(id)
-        if name and IsPlayerSpell and IsPlayerSpell(id) then known = true end
-        if name and S.IsActive(name, id) then return true end
-    end
-    return not known
-end
-function Sc.AspectCheck(fight)
-    local cfg = Sc.Config()
-    local f = Alert("aspect", "Interface\\Icons\\Spell_Nature_RavenForm", "Aspect ?", 1, .85, .45)
-    if not (fight and cfg.aspectAlert and IsHunter()) then ShowAlert(f, false) return end
-    -- En combat, les effets peuvent devenir illisibles : on décide au début, et l'alerte part après 6 s.
-    if InCombatLockdown() then
-        if f:IsShown() and Sc.aspectUntil and GetTime() > Sc.aspectUntil then ShowAlert(f, false) end
-        return
-    end
-    local ok, on = pcall(Sc.AspectOn)
-    local show = ok and not on
-    if show and not f:IsShown() then Sc.aspectUntil = GetTime() + 6 end
-    ShowAlert(f, show)
-end
-
 -- 3. Munitions sur le bouton Tir automatique.
 function Sc.Ammo()
     local cfg = Sc.Config()
@@ -854,10 +673,7 @@ SlashCmdList.STREAMINGTOUCHSESSION = function()
     Say((Sc.SessionText() or "?") .. (s and ("  (" .. (BreakUpLargeNumbers or tostring)(s.gained) .. " XP en " .. Duration(GetTime() - s.at) .. ")") or ""))
 end
 
-function Sc.Companion()
-    pcall(Sc.PetDanger)
-    if Sc.fight then pcall(Sc.AspectCheck, true) end
-end
+function Sc.Companion() end
 
 -- ===== 3.8 : disposition « guide en haut, personnages en bas » ===================================
 -- Le guide RestedXP devient une bande large en haut de l'écran (entre le chat et le bouton Menu),
@@ -1396,8 +1212,6 @@ function Sc.BuildSettings(page, G)
         Refresh()
     end, "Interface\\Icons\\INV_Misc_Bag_10")
     s.sac:SetPoint("TOPLEFT", 0, -286)
-    Toggle("petAlert", "Familier en danger", 256, -286, 190, "Interface\\Icons\\Ability_Hunter_MendPet")
-    Toggle("aspectAlert", "Rappel d'aspect", 452, -286, 216, "Interface\\Icons\\Spell_Nature_RavenForm")
 
     Toggle("ammo", "Munitions sur Tir", 0, -322, 250, "Interface\\Icons\\INV_Ammo_Arrow_02")
     Toggle("session", "XP par heure (menu rond)", 256, -322, 260, "Interface\\Icons\\INV_Misc_PocketWatch_01")
