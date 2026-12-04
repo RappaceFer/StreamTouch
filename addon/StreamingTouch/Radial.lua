@@ -1706,7 +1706,19 @@ function R.Build()
         deco.hubRim = Layer("anneau", -3, er, eg, eb, .9)
         deco.hub = Layer("verre", -2, ir, ig, ib, .97)
         deco.hubTicks = Layer("moyeu", -1, er, eg, eb, .45)
-        deco.spins = {Spin(deco.astro, 2400), Spin(deco.shine, 75), Spin(deco.hubTicks, -2000)}
+        -- 3.32 : un tour toutes les N secondes, calculé à partir de l'heure (vitesse constante).
+        deco.turns = {{deco.astro, 2400}, {deco.shine, 75}, {deco.hubTicks, -2000}}
+        local wait = 0
+        deco:SetScript("OnUpdate", function(_, e)
+            wait = wait + e
+            if wait < .05 then return end
+            wait = 0
+            local now = GetTime()
+            for _, turn in ipairs(deco.turns) do
+                local tex, period = turn[1], turn[2]
+                if tex.SetRotation then tex:SetRotation(-(now % math.abs(period)) / period * 2 * math.pi) end
+            end
+        end)
         -- Ouverture : le cadran se déplie (léger zoom) et apparaît en fondu.
         local intro = deco:CreateAnimationGroup()
         local grow = intro:CreateAnimation("Scale")
@@ -1722,11 +1734,8 @@ function R.Build()
         ring:HookScript("OnShow", function()
             deco.intro:Stop()
             deco.intro:Play()
-            for _, s in ipairs(deco.spins) do s:Play() end
         end)
-        ring:HookScript("OnHide", function()
-            for _, s in ipairs(deco.spins) do s:Stop() end
-        end)
+
     end
     ring.title = ring:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     ring.title:SetPoint("CENTER", 0, 18)
@@ -2339,6 +2348,7 @@ function R.Mark(index)
         else
             R.ring.edge:SetVertexColor(er, eg, eb, ea)
         end
+        if R.ring.deco then R.ring.edge:Hide() end
         -- Toujours affiché avec plusieurs pages : la touche montre la page en cours.
         if cfg.open == "fixed" and #cfg.pages > 1 and R.main then
             R.main.icon:SetTexture(I(page.icon) or QUESTION)
@@ -2634,6 +2644,9 @@ function R.Layout()
     main:SetAttribute("fixed", fixed)
     for _, t in ipairs({ring.edge, ring.plate, ring.edge2, ring.inner, ring.title, ring.close}) do
         t:SetShown(not fixed)
+    end
+    if ring.deco then
+        for _, t in ipairs({ring.edge, ring.plate, ring.edge2, ring.inner}) do t:Hide() end
     end
     ring.edit:Hide()
     local keyless = fixed and R.arrows ~= nil
