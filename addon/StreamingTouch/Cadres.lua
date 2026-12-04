@@ -1587,16 +1587,20 @@ do
         for _, child in ipairs({frame:GetChildren()}) do
             local kind = child.GetObjectType and child:GetObjectType()
             local name = child.GetName and child:GetName() or ""
-            if kind ~= "StatusBar" and not name:find("Buff") and not name:find("Debuff") then Strip(child, depth + 1) end
+            if kind ~= "StatusBar" and not child.stOurs and not name:find("Buff") and not name:find("Debuff")
+                and name ~= "PetFrame" and name ~= "TargetFrameToT" then Strip(child, depth + 1) end
         end
     end
     -- Toutes les barres larges d'un cadre (vie, mana…).
     local function Bars(frame, list, depth)
         if not frame or depth > 6 then return list end
         for _, child in ipairs({frame:GetChildren()}) do
+            local name = child.GetName and child:GetName() or ""
             if child.GetObjectType and child:GetObjectType() == "StatusBar" then
-                if (child:GetWidth() or 0) >= 60 and child:IsShown() then list[#list + 1] = child end
-            else
+                if (child:GetWidth() or 0) >= 60 and child:IsShown() and not name:find("Spell") and not name:find("Cast") then
+                    list[#list + 1] = child
+                end
+            elseif name ~= "PetFrame" and name ~= "TargetFrameToT" and not child.stOurs then
                 Bars(child, list, depth + 1)
             end
         end
@@ -1605,16 +1609,23 @@ do
     local function PlateFor(key, frame)
         if not frame then return end
         local bars = Bars(frame, {}, 0)
-        local top, bottom
+        -- La vie (la barre la plus haute) et, juste en dessous, le mana / l'énergie / la rage.
+        local top
         for _, b in ipairs(bars) do
             if not top or (b:GetTop() or 0) > (top:GetTop() or 0) then top = b end
-            if not bottom or (b:GetBottom() or 0) < (bottom:GetBottom() or 0) then bottom = b end
         end
         if not top then return end
+        local bottom = top
+        local tb = top:GetBottom() or 0
+        for _, b in ipairs(bars) do
+            local bt = b:GetTop() or 0
+            if b ~= top and bt <= tb + 2 and bt >= tb - 14 then bottom = b end
+        end
         if not top:GetName() then top.stPlateName = true end
         local p = plates[key]
         if not p then
             p = CreateFrame("Frame", nil, frame)
+            p.stOurs = true
             p.edge = p:CreateTexture(nil, "BACKGROUND", nil, -2)
             p.edge:SetTexture(WHITE8)
             p.edge:SetAllPoints()

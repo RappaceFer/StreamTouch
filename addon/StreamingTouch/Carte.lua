@@ -186,7 +186,7 @@ function M.Paint()
         d:SetShown(fancy)
         if Minimap then
             pcall(d.SetFrameStrata, d, Minimap:GetFrameStrata())
-            d:SetFrameLevel(math.max(0, (Minimap:GetFrameLevel() or 2) - 1))
+            d:SetFrameLevel((Minimap:GetFrameLevel() or 2) + 1)
         end
         if fancy then
             local M_ = addon.MEDIA
