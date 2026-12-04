@@ -1492,25 +1492,103 @@ do
     end)
 end
 
--- 3.34 : cadre du joueur du jeu sans la photo (le niveau, les barres, le nom restent).
+-- 3.35 : cadres du jeu épurés. Plus de ronds (portraits et anneaux du cadre) pour le joueur, la cible, le
+-- familier, la cible de la cible et le groupe : seulement le nom, le niveau et les barres (chiffres et %),
+-- posés sur un fond sombre au liseré fin. La cible élite, rare, rare élite ou boss : liseré et étiquette
+-- de couleur (or, argent, violet, rouge).
 do
-    local f = CreateFrame("Frame")
-    f:RegisterEvent("PLAYER_LOGIN")
-    f:RegisterEvent("PLAYER_ENTERING_WORLD")
-    f:SetScript("OnEvent", function()
-        local portrait = _G.PlayerPortrait or (PlayerFrame and PlayerFrame.portrait)
-        if portrait and portrait.SetAlpha then
-            portrait:SetAlpha(0)
-            if not portrait.stHooked and hooksecurefunc and portrait.SetAlpha then
-                portrait.stHooked = true
-                hooksecurefunc(portrait, "SetAlpha", function(self, a)
-                    if a ~= 0 and not self.stBusy then
-                        self.stBusy = true
-                        self:SetAlpha(0)
-                        self.stBusy = nil
-                    end
-                end)
-            end
+    local WHITE8 = "Interface\\Buttons\\WHITE8X8"
+    local ART = {"PlayerFrameTexture", "PlayerPortrait", "PlayerStatusTexture", "PlayerAttackBackground",
+        "TargetFrameTextureFrameTexture", "TargetFramePortrait", "TargetFrameFlash",
+        "PetFrameTexture", "PetPortrait", "PetFrameFlash",
+        "TargetFrameToTTextureFrameTexture", "TargetFrameToTPortrait", "FocusFrameTextureFrameTexture", "FocusFramePortrait"}
+    for i = 1, 4 do
+        ART[#ART + 1] = "PartyMemberFrame" .. i .. "Texture"
+        ART[#ART + 1] = "PartyMemberFrame" .. i .. "Portrait"
+        ART[#ART + 1] = "PartyMemberFrame" .. i .. "Flash"
+    end
+    local function Zero(tex)
+        if type(tex) ~= "table" or not tex.SetAlpha then return end
+        tex:SetAlpha(0)
+        if not tex.stZero and hooksecurefunc then
+            tex.stZero = true
+            hooksecurefunc(tex, "SetAlpha", function(self, a)
+                if a ~= 0 and not self.stBusy then
+                    self.stBusy = true
+                    self:SetAlpha(0)
+                    self.stBusy = nil
+                end
+            end)
         end
+    end
+    local plates = {}
+    local function Plate(key, top, bottom)
+        local hp, mp = _G[top], _G[bottom]
+        if not hp or not mp then return end
+        local p = plates[key]
+        if not p then
+            p = CreateFrame("Frame", nil, hp:GetParent())
+            p:SetFrameLevel(math.max(0, hp:GetFrameLevel() - 1))
+            p.edge = p:CreateTexture(nil, "BACKGROUND", nil, -2)
+            p.edge:SetTexture(WHITE8)
+            p.edge:SetAllPoints()
+            p.fill = p:CreateTexture(nil, "BACKGROUND", nil, -1)
+            p.fill:SetTexture(WHITE8)
+            p.fill:SetPoint("TOPLEFT", 1, -1)
+            p.fill:SetPoint("BOTTOMRIGHT", -1, 1)
+            p.fill:SetVertexColor(.03, .035, .06, .78)
+            p.tag = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            p.tag:SetPoint("BOTTOMRIGHT", p, "TOPRIGHT", -2, 2)
+            plates[key] = p
+        end
+        p:ClearAllPoints()
+        p:SetPoint("TOPLEFT", hp, "TOPLEFT", -3, 3)
+        p:SetPoint("BOTTOMRIGHT", mp, "BOTTOMRIGHT", 3, -3)
+        p.edge:SetVertexColor(.85, .7, .4, .55)
+        p.tag:SetText("")
+        return p
+    end
+    local LOOK = {
+        elite = {"ÉLITE", 1, .82, .3}, worldboss = {"BOSS", 1, .25, .2},
+        rare = {"RARE", .8, .85, .95}, rareelite = {"RARE ÉLITE", .78, .5, 1},
+    }
+    local function Classify()
+        local p = plates.target
+        if not p then return end
+        local kind
+        pcall(function()
+            local c = UnitClassification and UnitClassification("target")
+            if issecretvalue and issecretvalue(c) then return end
+            kind = c
+        end)
+        local look = kind and LOOK[kind]
+        if look then
+            p.edge:SetVertexColor(look[2], look[3], look[4], 1)
+            p.tag:SetText(look[1])
+            p.tag:SetTextColor(look[2], look[3], look[4])
+        else
+            p.edge:SetVertexColor(.85, .7, .4, .55)
+            p.tag:SetText("")
+        end
+    end
+    local function Apply()
+        for _, name in ipairs(ART) do Zero(_G[name]) end
+        Plate("player", "PlayerFrameHealthBar", "PlayerFrameManaBar")
+        Plate("target", "TargetFrameHealthBar", "TargetFrameManaBar")
+        Plate("pet", "PetFrameHealthBar", "PetFrameManaBar")
+        Plate("tot", "TargetFrameToTHealthBar", "TargetFrameToTManaBar")
+        for i = 1, 4 do Plate("party" .. i, "PartyMemberFrame" .. i .. "HealthBar", "PartyMemberFrame" .. i .. "ManaBar") end
+        Classify()
+    end
+    local f = CreateFrame("Frame")
+    for _, ev in ipairs({"PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "UNIT_PET",
+        "GROUP_ROSTER_UPDATE", "UNIT_CLASSIFICATION_CHANGED"}) do pcall(f.RegisterEvent, f, ev) end
+    f:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_TARGET_CHANGED" or event == "UNIT_CLASSIFICATION_CHANGED" then
+            pcall(Classify)
+            for _, name in ipairs(ART) do Zero(_G[name]) end
+            return
+        end
+        pcall(Apply)
     end)
 end

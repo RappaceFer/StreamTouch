@@ -194,16 +194,21 @@ function M.Paint()
             local er, eg, eb = theme[3][1], theme[3][2], theme[3][3]
             local ticks = size / .905
             local rim = ticks * .985 / .9
-            d.glow:SetTexture(M_ .. (square and "carre_halo" or "halo"))
-            d.rim:SetTexture(M_ .. (square and "carre_cadre" or "anneau"))
-            d.plate:SetTexture(M_ .. (square and "carre_verre_anneau" or "verre_anneau"))
-            d.ticks:SetTexture(M_ .. (square and "carre_graduations" or "astrolabe"))
-            d.shine:SetTexture(M_ .. "eclat")
+            -- Une image que le jeu ne trouve pas (jeu pas relancé) donnerait un disque plein sur la carte :
+            -- elle est alors simplement cachée. Plus de plateau sous les graduations.
+            local function Set(tex, file)
+                local ok, loaded = pcall(tex.SetTexture, tex, M_ .. file)
+                tex.stOk = ok and loaded ~= false and tex:GetTexture() ~= nil
+                return tex.stOk
+            end
+            Set(d.glow, square and "carre_halo" or "halo")
+            Set(d.rim, square and "carre_cadre" or "anneau")
+            Set(d.ticks, square and "carre_graduations" or "astrolabe")
+            Set(d.shine, "eclat")
+            d.plate:Hide()
             d.glow:SetSize(rim * 1.3, rim * 1.3)
             d.rim:SetSize(rim, rim)
-            d.plate:SetSize(ticks * .99, ticks * .99)
-            -- Le plateau ne doit jamais cacher la carte : on le garde seulement autour.
-            d.plate:SetDrawLayer("BACKGROUND", -5)
+
             d.ticks:SetSize(ticks, ticks)
             d.shine:SetSize(rim, rim)
             d.glow:SetVertexColor(er, eg, eb, .3)
@@ -211,9 +216,15 @@ function M.Paint()
             d.plate:SetVertexColor(.05, .06, .1, .96)
             d.ticks:SetVertexColor(er, eg, eb, .6)
             d.shine:SetVertexColor(1, .95, .8, .8)
-            d.glow:SetShown(style ~= "montre")
-            d.ticks:SetShown(style ~= "halo")
-            d.shine:SetShown(style == "astrolabe" and not square)
+            d.rim:SetShown(d.rim.stOk)
+            d.glow:SetShown(style ~= "montre" and d.glow.stOk)
+            d.ticks:SetShown(style ~= "halo" and d.ticks.stOk)
+            d.shine:SetShown(style == "astrolabe" and not square and d.shine.stOk)
+            -- Rien de chargé : on garde le cadre classique.
+            if not d.rim.stOk then
+                d:Hide()
+                for _, l in ipairs(h.layers) do l:Show() end
+            end
             d.spin = style == "astrolabe" and not square
             if not d.spin then d.ticks:SetRotation(0) end
         end
