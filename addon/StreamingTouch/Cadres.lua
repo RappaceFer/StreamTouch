@@ -1645,6 +1645,46 @@ do
         if key ~= "target" then p.edge:SetVertexColor(.85, .7, .4, .55) p.tag:SetText("") end
         return p
     end
+    local UNITS = {player = "player", target = "target", pet = "pet", tot = "targettarget", focus = "focus",
+        party1 = "party1", party2 = "party2", party3 = "party3", party4 = "party4"}
+    -- Le niveau du jeu (dans son rond, maintenant vide) est caché ; le nôtre se met dans le cadre.
+    local function HideLevel(frame, lv, depth)
+        if not frame or depth > 6 then return end
+        for _, r in ipairs({frame:GetRegions()}) do
+            if r.GetObjectType and r:GetObjectType() == "FontString" then
+                local ok, txt = pcall(r.GetText, r)
+                if ok and type(txt) == "string" and (txt == lv or txt == "??") then Zero(r) end
+            end
+        end
+        for _, child in ipairs({frame:GetChildren()}) do
+            local name = child.GetName and child:GetName() or ""
+            if not child.stOurs and name ~= "PetFrame" and name ~= "TargetFrameToT"
+                and not (child.GetObjectType and child:GetObjectType() == "StatusBar") then
+                HideLevel(child, lv, depth + 1)
+            end
+        end
+    end
+    local function Level(key, frame)
+        local p, unit = plates[key], UNITS[key]
+        if not p or not unit or not UnitExists(unit) then return end
+        local lv = UnitLevel(unit)
+        if issecretvalue and issecretvalue(lv) then return end
+        local text = (lv and lv > 0) and tostring(lv) or "??"
+        pcall(HideLevel, frame, text, 0)
+        if not p.level then
+            p.level = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            p.level:SetPoint("BOTTOMLEFT", p, "TOPLEFT", 2, 2)
+        end
+        p.level:SetText(text)
+        local r, g, b = 1, .82, .3
+        if unit ~= "player" and lv and lv > 0 and GetQuestDifficultyColor then
+            local ok, c = pcall(GetQuestDifficultyColor, lv)
+            if ok and c then r, g, b = c.r, c.g, c.b end
+        elseif lv == -1 then
+            r, g, b = 1, .2, .2
+        end
+        p.level:SetTextColor(r, g, b)
+    end
     local FRAMES = {player = "PlayerFrame", target = "TargetFrame", pet = "PetFrame", tot = "TargetFrameToT",
         focus = "FocusFrame", party1 = "PartyMemberFrame1", party2 = "PartyMemberFrame2", party3 = "PartyMemberFrame3",
         party4 = "PartyMemberFrame4"}
@@ -1655,6 +1695,7 @@ do
             if frame then
                 pcall(Strip, frame, 0)
                 pcall(PlateFor, key, frame)
+                pcall(Level, key, frame)
             end
         end
         -- La photo du joueur dans les versions récentes du cadre.
@@ -1664,7 +1705,7 @@ do
     end
     local f = CreateFrame("Frame")
     for _, ev in ipairs({"PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "UNIT_PET",
-        "GROUP_ROSTER_UPDATE", "UNIT_CLASSIFICATION_CHANGED"}) do pcall(f.RegisterEvent, f, ev) end
+        "GROUP_ROSTER_UPDATE", "UNIT_CLASSIFICATION_CHANGED", "PLAYER_LEVEL_UP", "UNIT_LEVEL"}) do pcall(f.RegisterEvent, f, ev) end
     f:SetScript("OnEvent", function(_, event)
         pcall(Apply)
         C_Timer.After(.3, function() pcall(Apply) end)

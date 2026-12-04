@@ -198,7 +198,7 @@ function M.Paint()
             -- elle est alors simplement cachée. Plus de plateau sous les graduations.
             local function Set(tex, file)
                 local ok, loaded = pcall(tex.SetTexture, tex, M_ .. file)
-                tex.stOk = ok and loaded ~= false and tex:GetTexture() ~= nil
+                tex.stOk = ok and loaded ~= false
                 return tex.stOk
             end
             Set(d.glow, square and "carre_halo" or "halo")
@@ -220,6 +220,14 @@ function M.Paint()
             d.glow:SetShown(style ~= "montre" and d.glow.stOk)
             d.ticks:SetShown(style ~= "halo" and d.ticks.stOk)
             d.shine:SetShown(style == "astrolabe" and not square and d.shine.stOk)
+            pcall(function()
+                local db = StreamingTouchDB
+                db.carteDiag = {shape = shape[1], style = style, square = square, size = size,
+                    rim = tostring(d.rim.stOk) .. ":" .. tostring(d.rim:GetTexture()),
+                    ticks = tostring(d.ticks.stOk) .. ":" .. tostring(d.ticks:GetTexture()),
+                    glow = tostring(d.glow.stOk), level = d:GetFrameLevel(), strata = d:GetFrameStrata(),
+                    map = Minimap and (Minimap:GetFrameStrata() .. "/" .. Minimap:GetFrameLevel()) or "?"}
+            end)
             -- Rien de chargé : on garde le cadre classique.
             if not d.rim.stOk then
                 d:Hide()
