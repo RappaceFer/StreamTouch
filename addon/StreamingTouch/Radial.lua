@@ -1379,7 +1379,10 @@ R.TAB = [=[
 R.PRE = [=[
     local keydown = owner:GetAttribute("keydown")
     if (down and keydown) or (not down and not keydown) then
+        local pick = self:GetAttribute("trappick") and self:GetFrameRef("trapowner")
+        if pick then pick:SetAttribute("spell", self:GetAttribute("spell")) end
         local pop = self:GetAttribute("flyout") and self:GetFrameRef("flypop")
+        if pop and self:GetAttribute("trapsmart") and button ~= "RightButton" then pop = nil end
         if pop then
             local open = pop:IsShown()
             local ring = owner:GetFrameRef("ring")
@@ -2143,9 +2146,10 @@ function R.FadePops()
     for _, b in ipairs(R.pool or {}) do b:SetAlpha((open and b ~= open.owner) and fade or 1) end
 end
 -- Remplit la bulle du groupe (hors combat) : ses sorts appris, le plus proche du bouton en premier.
-function R.FillPop(k, b, item, parent, size, x, color, shape)
+function R.FillPop(k, b, item, parent, size, x, color, shape, y)
     local pop = R.FlyPop(k)
     pop.owner = b
+    b.trapIcon = nil
     local entries = {}
     if item.a == "PETBAR" then
         local bar = R.PetBar()
@@ -2252,7 +2256,65 @@ function R.FillPop(k, b, item, parent, size, x, color, shape)
     b.flyMark:SetPoint("CENTER", b, left and "LEFT" or "RIGHT", -dir * 6, 0)
     b.flyMark:SetText(left and "<" or ">")
     b.flyMark:Show()
+    -- 3.41 : bouton Piège malin. Tap = pose le dernier piège choisi ; appui long = les pièges en éventail
+    -- autour du bouton (vers l'extérieur de l'arc) ; le piège touché est posé et devient celui du bouton.
+    local trap = item.a ~= "PETBAR" and R.IsTrapSet(entries)
+    b:SetAttribute("trapsmart", trap or nil)
+    if trap then
+        local n = #entries
+        local r = math.max(size * 1.6, (size + 6) / (2 * math.sin(math.rad(17))))
+        local a0 = math.deg(math.atan2(y or 1, x or 0))
+        pop:ClearAllPoints()
+        pop:SetPoint("CENTER", b, "CENTER")
+        pop:SetSize(r * 2 + size, r * 2 + size)
+        local pick = 1
+        for j, e in ipairs(entries) do
+            if R.cfg and e.spell == R.cfg.lastTrap then pick = j end
+        end
+        for j = 1, n do
+            local btn = pop.buttons[j]
+            local a = math.rad(a0 + ((n + 1) / 2 - j) * 34)
+            btn:ClearAllPoints()
+            btn:SetPoint("CENTER", b, "CENTER", math.cos(a) * r, math.sin(a) * r)
+        end
+        local e = entries[pick]
+        local name = SpellName(e.spell) or e.label
+        b:SetAttribute("type", "spell")
+        b:SetAttribute("spell", name)
+        b.spell, b.spellID = name, e.spell
+        b.trapIcon = e.icon
+        b.flyMark:Hide()
+    end
+    for j = 1, #pop.buttons do
+        local btn = pop.buttons[j]
+        btn:SetAttribute("trappick", (trap and j <= #entries) or nil)
+        if trap then SecureHandlerSetFrameRef(btn, "trapowner", b) end
+        btn.trapOwner = trap and b or nil
+        if not btn.trapHook then
+            btn.trapHook = true
+            btn:HookScript("PostClick", function(self, button, down) pcall(R.TrapPicked, self, down) end)
+        end
+    end
     return pop
+end
+-- Une bulle de pièges : que des sorts, tous des pièges.
+function R.IsTrapSet(entries)
+    if #entries < 2 then return false end
+    for _, e in ipairs(entries) do
+        if not e.spell then return false end
+        local n = string.lower(SpellName(e.spell) or e.label or "")
+        if not (n:find("pi\195\168ge", 1, true) or n:find("piege", 1, true) or n:find("trap", 1, true)) then return false end
+    end
+    return true
+end
+function R.TrapPicked(btn, down)
+    if (down and true or false) ~= (GetCVarBool("ActionButtonUseKeyDown") and true or false) then return end
+    local o = btn.trapOwner
+    if not o or not btn.spellID then return end
+    if R.cfg then R.cfg.lastTrap = btn.spellID end
+    o.spell, o.spellID = btn.spell, btn.spellID
+    o.trapIcon = btn.icon:GetTexture()
+    o.icon:SetTexture(o.trapIcon)
 end
 
 function R.PageFrame(i)
@@ -2944,10 +3006,13 @@ function R.Layout()
             end
             if item.a == "FLYOUT" or item.a == "PETBAR" or item.a == "GROUP" then
                 pops = pops + 1
-                R.FillPop(pops, b, item, frame, size, x, item.color or page.color, item.shape or cfg.shape)
+                R.FillPop(pops, b, item, frame, size, x, item.color or page.color, item.shape or cfg.shape, y)
                 b.flyIcon = icon
+                if b.trapIcon then b.icon:SetTexture(b.trapIcon) end
             else
                 b:SetAttribute("flyout", nil)
+                b:SetAttribute("trapsmart", nil)
+                b.trapIcon = nil
                 b.flySpells, b.flyIcon, b.petGroup = nil, nil, nil
                 if b.flyMark then b.flyMark:Hide() end
             end
