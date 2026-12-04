@@ -196,7 +196,7 @@ function M.Paint()
             local rim = ticks * .985 / .9
             d.glow:SetTexture(M_ .. (square and "carre_halo" or "halo"))
             d.rim:SetTexture(M_ .. (square and "carre_cadre" or "anneau"))
-            d.plate:SetTexture(M_ .. (square and "carre_verre" or "verre"))
+            d.plate:SetTexture(M_ .. (square and "carre_verre_anneau" or "verre_anneau"))
             d.ticks:SetTexture(M_ .. (square and "carre_graduations" or "astrolabe"))
             d.shine:SetTexture(M_ .. "eclat")
             d.glow:SetSize(rim * 1.3, rim * 1.3)
