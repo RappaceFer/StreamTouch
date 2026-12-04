@@ -1571,24 +1571,91 @@ do
             p.tag:SetText("")
         end
     end
+    -- 3.36 : ce jeu n'a pas toujours les mêmes noms selon le cadre. On parcourt donc chaque cadre : toute grande
+    -- image (le dessin du cadre, l'anneau, la photo, le halo de repos ou de combat : 50 px et plus dans les deux
+    -- sens) disparaît ; les barres, les textes (nom, niveau, chiffres) et les petites icônes restent.
+    local function Strip(frame, depth)
+        if not frame or depth > 6 then return end
+        for _, r in ipairs({frame:GetRegions()}) do
+            if r.GetObjectType and r:GetObjectType() == "Texture" then
+                local w, h = r:GetSize()
+                local parent = r:GetParent()
+                local inBar = parent and parent.GetObjectType and parent:GetObjectType() == "StatusBar"
+                if not inBar and (w or 0) >= 50 and (h or 0) >= 50 then Zero(r) end
+            end
+        end
+        for _, child in ipairs({frame:GetChildren()}) do
+            local kind = child.GetObjectType and child:GetObjectType()
+            local name = child.GetName and child:GetName() or ""
+            if kind ~= "StatusBar" and not name:find("Buff") and not name:find("Debuff") then Strip(child, depth + 1) end
+        end
+    end
+    -- Toutes les barres larges d'un cadre (vie, mana…).
+    local function Bars(frame, list, depth)
+        if not frame or depth > 6 then return list end
+        for _, child in ipairs({frame:GetChildren()}) do
+            if child.GetObjectType and child:GetObjectType() == "StatusBar" then
+                if (child:GetWidth() or 0) >= 60 and child:IsShown() then list[#list + 1] = child end
+            else
+                Bars(child, list, depth + 1)
+            end
+        end
+        return list
+    end
+    local function PlateFor(key, frame)
+        if not frame then return end
+        local bars = Bars(frame, {}, 0)
+        local top, bottom
+        for _, b in ipairs(bars) do
+            if not top or (b:GetTop() or 0) > (top:GetTop() or 0) then top = b end
+            if not bottom or (b:GetBottom() or 0) < (bottom:GetBottom() or 0) then bottom = b end
+        end
+        if not top then return end
+        if not top:GetName() then top.stPlateName = true end
+        local p = plates[key]
+        if not p then
+            p = CreateFrame("Frame", nil, frame)
+            p.edge = p:CreateTexture(nil, "BACKGROUND", nil, -2)
+            p.edge:SetTexture(WHITE8)
+            p.edge:SetAllPoints()
+            p.fill = p:CreateTexture(nil, "BACKGROUND", nil, -1)
+            p.fill:SetTexture(WHITE8)
+            p.fill:SetPoint("TOPLEFT", 1, -1)
+            p.fill:SetPoint("BOTTOMRIGHT", -1, 1)
+            p.fill:SetVertexColor(.03, .035, .06, .78)
+            p.tag = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            p.tag:SetPoint("BOTTOMRIGHT", p, "TOPRIGHT", -2, 2)
+            plates[key] = p
+        end
+        p:SetFrameLevel(math.max(0, top:GetFrameLevel() - 1))
+        p:ClearAllPoints()
+        p:SetPoint("TOPLEFT", top, "TOPLEFT", -3, 3)
+        p:SetPoint("BOTTOMRIGHT", bottom, "BOTTOMRIGHT", 3, -3)
+        if key ~= "target" then p.edge:SetVertexColor(.85, .7, .4, .55) p.tag:SetText("") end
+        return p
+    end
+    local FRAMES = {player = "PlayerFrame", target = "TargetFrame", pet = "PetFrame", tot = "TargetFrameToT",
+        focus = "FocusFrame", party1 = "PartyMemberFrame1", party2 = "PartyMemberFrame2", party3 = "PartyMemberFrame3",
+        party4 = "PartyMemberFrame4"}
     local function Apply()
         for _, name in ipairs(ART) do Zero(_G[name]) end
-        Plate("player", "PlayerFrameHealthBar", "PlayerFrameManaBar")
-        Plate("target", "TargetFrameHealthBar", "TargetFrameManaBar")
-        Plate("pet", "PetFrameHealthBar", "PetFrameManaBar")
-        Plate("tot", "TargetFrameToTHealthBar", "TargetFrameToTManaBar")
-        for i = 1, 4 do Plate("party" .. i, "PartyMemberFrame" .. i .. "HealthBar", "PartyMemberFrame" .. i .. "ManaBar") end
+        for key, name in pairs(FRAMES) do
+            local frame = _G[name]
+            if frame then
+                pcall(Strip, frame, 0)
+                pcall(PlateFor, key, frame)
+            end
+        end
+        -- La photo du joueur dans les versions récentes du cadre.
+        if PlayerFrame and PlayerFrame.portrait then Zero(PlayerFrame.portrait) end
+        if TargetFrame and TargetFrame.portrait then Zero(TargetFrame.portrait) end
         Classify()
     end
     local f = CreateFrame("Frame")
     for _, ev in ipairs({"PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "UNIT_PET",
         "GROUP_ROSTER_UPDATE", "UNIT_CLASSIFICATION_CHANGED"}) do pcall(f.RegisterEvent, f, ev) end
     f:SetScript("OnEvent", function(_, event)
-        if event == "PLAYER_TARGET_CHANGED" or event == "UNIT_CLASSIFICATION_CHANGED" then
-            pcall(Classify)
-            for _, name in ipairs(ART) do Zero(_G[name]) end
-            return
-        end
         pcall(Apply)
+        C_Timer.After(.3, function() pcall(Apply) end)
     end)
 end
