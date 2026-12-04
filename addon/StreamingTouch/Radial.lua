@@ -1380,9 +1380,15 @@ R.PRE = [=[
     local keydown = owner:GetAttribute("keydown")
     if (down and keydown) or (not down and not keydown) then
         local pick = self:GetAttribute("trappick") and self:GetFrameRef("trapowner")
-        if pick then pick:SetAttribute("spell", self:GetAttribute("spell")) end
+        if pick then
+            pick:SetAttribute("spell", self:GetAttribute("spell"))
+            pick:SetAttribute("spell2", self:GetAttribute("spell"))
+        end
         local pop = self:GetAttribute("flyout") and self:GetFrameRef("flypop")
-        if pop and self:GetAttribute("trapsmart") and button ~= "RightButton" then pop = nil end
+        if pop and self:GetAttribute("trapsmart") and (button == "RightButton" or pop:IsShown()) then
+            pop:Hide()
+            return nil, "close"
+        end
         if pop then
             local open = pop:IsShown()
             local ring = owner:GetFrameRef("ring")
@@ -2281,7 +2287,10 @@ function R.FillPop(k, b, item, parent, size, x, color, shape, y)
         local name = SpellName(e.spell) or e.label
         b:SetAttribute("type", "spell")
         b:SetAttribute("spell", name)
+        b:SetAttribute("type2", "spell")
+        b:SetAttribute("spell2", name)
         b.spell, b.spellID = name, e.spell
+        b.flyMark:SetText("")
         b.trapIcon = e.icon
         b.flyMark:Hide()
     end
