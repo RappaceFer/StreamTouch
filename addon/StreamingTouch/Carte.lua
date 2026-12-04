@@ -13,7 +13,7 @@ local M = {hiddenFrames = {}}
 addon.carte = M
 -- Forme : nom, libellé, forme annoncée aux autres addons, masque de la carte, masque du cadre.
 M.SHAPES = {
-    {"rond", "Ronde", "ROUND", "Textures\\MinimapMask", CIRCLE},
+    {"rond", "Ronde", "ROUND", "Interface\\CharacterFrame\\TempPortraitAlphaMask", CIRCLE},
     {"carre", "Carrée", "SQUARE", WHITE, nil},
     {"arrondi", "Arrondie", "SQUARE", ROUNDED, ROUNDED},
 }

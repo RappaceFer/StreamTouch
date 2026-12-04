@@ -1648,19 +1648,43 @@ do
     local UNITS = {player = "player", target = "target", pet = "pet", tot = "targettarget", focus = "focus",
         party1 = "party1", party2 = "party2", party3 = "party3", party4 = "party4"}
     -- Le niveau du jeu (dans son rond, maintenant vide) est caché ; le nôtre se met dans le cadre.
-    local function HideLevel(frame, lv, depth)
+    -- Les petites images posées juste sous un texte (la pastille ronde du niveau) : cachées aussi.
+    local function Badges(frame, cx, cy, depth)
         if not frame or depth > 6 then return end
         for _, r in ipairs({frame:GetRegions()}) do
-            if r.GetObjectType and r:GetObjectType() == "FontString" then
-                local ok, txt = pcall(r.GetText, r)
-                if ok and type(txt) == "string" and (txt == lv or txt == "??") then Zero(r) end
+            if r.GetObjectType and r:GetObjectType() == "Texture" then
+                local x, y = r:GetCenter()
+                local w, h = r:GetSize()
+                if x and (w or 0) >= 8 and (w or 0) < 50 and (h or 0) < 50
+                    and math.abs(x - cx) < 12 and math.abs(y - cy) < 12 then Zero(r) end
             end
         end
         for _, child in ipairs({frame:GetChildren()}) do
             local name = child.GetName and child:GetName() or ""
             if not child.stOurs and name ~= "PetFrame" and name ~= "TargetFrameToT"
                 and not (child.GetObjectType and child:GetObjectType() == "StatusBar") then
-                HideLevel(child, lv, depth + 1)
+                Badges(child, cx, cy, depth + 1)
+            end
+        end
+    end
+    local function HideLevel(frame, lv, depth, root)
+        if not frame or depth > 6 then return end
+        root = root or frame
+        for _, r in ipairs({frame:GetRegions()}) do
+            if r.GetObjectType and r:GetObjectType() == "FontString" then
+                local ok, txt = pcall(r.GetText, r)
+                if ok and type(txt) == "string" and (txt == lv or txt == "??") then
+                    Zero(r)
+                    local cx, cy = r:GetCenter()
+                    if cx then pcall(Badges, root, cx, cy, 0) end
+                end
+            end
+        end
+        for _, child in ipairs({frame:GetChildren()}) do
+            local name = child.GetName and child:GetName() or ""
+            if not child.stOurs and name ~= "PetFrame" and name ~= "TargetFrameToT"
+                and not (child.GetObjectType and child:GetObjectType() == "StatusBar") then
+                HideLevel(child, lv, depth + 1, root)
             end
         end
     end
