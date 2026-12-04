@@ -184,6 +184,10 @@ function M.Paint()
     for _, t in ipairs(h.layers) do t:SetShown(not fancy) end
     if d then
         d:SetShown(fancy)
+        if Minimap then
+            pcall(d.SetFrameStrata, d, Minimap:GetFrameStrata())
+            d:SetFrameLevel(math.max(0, (Minimap:GetFrameLevel() or 2) - 1))
+        end
         if fancy then
             local M_ = addon.MEDIA
             local square = shape[3] == "SQUARE"
@@ -198,6 +202,8 @@ function M.Paint()
             d.glow:SetSize(rim * 1.3, rim * 1.3)
             d.rim:SetSize(rim, rim)
             d.plate:SetSize(ticks * .99, ticks * .99)
+            -- Le plateau ne doit jamais cacher la carte : on le garde seulement autour.
+            d.plate:SetDrawLayer("BACKGROUND", -5)
             d.ticks:SetSize(ticks, ticks)
             d.shine:SetSize(rim, rim)
             d.glow:SetVertexColor(er, eg, eb, .3)

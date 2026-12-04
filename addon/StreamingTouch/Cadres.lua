@@ -1491,3 +1491,26 @@ do
         pcall(SetCVar, "statusTextPercentage", "1")
     end)
 end
+
+-- 3.34 : cadre du joueur du jeu sans la photo (le niveau, les barres, le nom restent).
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    f:SetScript("OnEvent", function()
+        local portrait = _G.PlayerPortrait or (PlayerFrame and PlayerFrame.portrait)
+        if portrait and portrait.SetAlpha then
+            portrait:SetAlpha(0)
+            if not portrait.stHooked and hooksecurefunc and portrait.SetAlpha then
+                portrait.stHooked = true
+                hooksecurefunc(portrait, "SetAlpha", function(self, a)
+                    if a ~= 0 and not self.stBusy then
+                        self.stBusy = true
+                        self:SetAlpha(0)
+                        self.stBusy = nil
+                    end
+                end)
+            end
+        end
+    end)
+end
