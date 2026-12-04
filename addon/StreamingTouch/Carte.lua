@@ -47,6 +47,10 @@ function M.Config()
         c = {shape = "rond", theme = "or", size = 170, coords = true, zoom = true}
         StreamingTouchDB.carte = c
     end
+    if not c.iconsV340 then
+        c.iconsV340 = true
+        c.icons = "toucher"
+    end
     if not c.styleV333 then
         c.styleV333 = true
         c.style = "astrolabe"
@@ -482,6 +486,11 @@ function M.BuildSettings(page, G)
     s.help:SetPoint("TOPLEFT", 0, -312)
     s.help:SetWidth(600)
     s.help:SetJustifyH("LEFT")
+    s.icons = Pill(s, 230, 28, "", function()
+        M.Set("icons", M.Config().icons == "toucher" and "toujours" or "toucher")
+        M.iconsDirty = true
+    end, "Interface\\Icons\\INV_Misc_Spyglass_02")
+    s.icons:SetPoint("LEFT", s.zoom, "RIGHT", 8, 0)
     Section(s, "Style du cadre", 0, -338, 600)
     s.styles = {}
     for i, st in ipairs(M.STYLES) do
@@ -506,6 +515,46 @@ function M.RefreshSettings(page)
     s.coords:Paint(c.coords ~= false)
     s.zoom.text:SetText(c.zoom == false and "Boutons + - : non" or "Boutons + - : oui")
     s.zoom:Paint(c.zoom ~= false)
+    if s.icons then
+        s.icons.text:SetText(c.icons == "toucher" and "Icônes : au toucher" or "Icônes : toujours")
+        s.icons:Paint(true)
+    end
+end
+
+-- 3.40 : les icônes des addons autour de la carte passent devant le cadran. Réglage « Icônes » :
+-- au toucher (elles apparaissent quand le doigt passe sur la carte, puis s'effacent) ou toujours.
+function M.Icons()
+    local list = {}
+    if not Minimap then return list end
+    for _, child in ipairs({Minimap:GetChildren()}) do
+        local w = child.GetWidth and child:GetWidth() or 0
+        if child.GetObjectType and child:GetObjectType() == "Button" and w > 0 and w <= 48 then list[#list + 1] = child end
+    end
+    return list
+end
+function M.RaiseIcons()
+    local d = M.holder and M.holder.deco
+    local level = (d and d:GetFrameLevel() or (Minimap and Minimap:GetFrameLevel() or 2)) + 3
+    for _, b in ipairs(M.Icons()) do
+        pcall(b.SetFrameStrata, b, Minimap:GetFrameStrata())
+        if b:GetFrameLevel() < level then pcall(b.SetFrameLevel, b, level) end
+    end
+end
+M.iconAlpha = 1
+function M.FadeIcons(elapsed)
+    if not M.active or not M.holder then return end
+    local c = M.Config()
+    local want = 1
+    if c.icons == "toucher" then
+        local over = M.holder:IsMouseOver(20, -20, -20, 20)
+        if over then M.iconsUntil = GetTime() + 3 end
+        want = (M.iconsUntil and GetTime() < M.iconsUntil) and 1 or 0
+    end
+    if want == M.iconAlpha and not M.iconsDirty then return end
+    M.iconsDirty = nil
+    local step = (elapsed or .1) / .25
+    if M.iconAlpha < want then M.iconAlpha = math.min(want, M.iconAlpha + step) else M.iconAlpha = math.max(want, M.iconAlpha - step) end
+    for _, b in ipairs(M.Icons()) do pcall(b.SetAlpha, b, M.iconAlpha) end
 end
 
 local events = CreateFrame("Frame")
@@ -522,8 +571,16 @@ events:SetScript("OnEvent", function(_, event)
     M.Update()
 end)
 events:SetScript("OnUpdate", function(self, elapsed)
+    self.fade = (self.fade or 0) + (elapsed or 0)
+    if self.fade >= .05 then
+        pcall(M.FadeIcons, self.fade)
+        self.fade = 0
+    end
     self.wait = (self.wait or 0) - (elapsed or 0)
     if self.wait > 0 then return end
     self.wait = .5
-    if M.active then pcall(M.Update) end
+    if M.active then
+        pcall(M.Update)
+        pcall(M.RaiseIcons)
+    end
 end)
