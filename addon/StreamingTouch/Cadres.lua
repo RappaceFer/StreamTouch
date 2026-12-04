@@ -45,6 +45,8 @@ function C.Config()
         StreamingTouchDB.cadres = c
     end
     if type(c.units) ~= "table" then c.units = {} end
+    -- 3.33 : plus de cadres à nous : ceux du jeu reviennent (le réglage n'existe plus).
+    c.on = false
     -- Les effets du jeu (en haut à droite) : cachés au départ, ils sont déjà sous nos cadres.
     if c.hideBuffs == nil then c.hideBuffs = true end
     for _, d in ipairs(C.UNITS) do
@@ -1326,7 +1328,7 @@ end
 -- L'onglet « Cadres » de /stouch (cadres et mini-carte).
 addon.extraTabs = addon.extraTabs or {}
 table.insert(addon.extraTabs, 1, {
-    name = "Cadres", icon = "Interface\\Icons\\INV_Misc_Head_Dwarf_01",
+    name = "Carte", icon = "Interface\\Icons\\INV_Misc_Map_01",
     build = function(page, G) C.BuildSettings(page, G) end,
     refresh = function(page) C.RefreshSettings(page) end,
 })
@@ -1337,7 +1339,10 @@ function C.BuildSettings(page, G)
     page.subCadres:SetPoint("TOPLEFT", 0, 0)
     page.subCarte = Pill(page, 150, 30, "Mini-carte", function() page.sub = "carte" G.Refresh() end, "Interface\\Icons\\INV_Misc_Map_01")
     page.subCarte:SetPoint("LEFT", page.subCadres, "RIGHT", 8, 0)
-    page.sub = "cadres"
+    page.sub = "carte"
+    page.subCadres:Hide()
+    page.subCarte:ClearAllPoints()
+    page.subCarte:SetPoint("TOPLEFT", 0, 0)
     local s = CreateFrame("Frame", nil, page)
     s:SetPoint("TOPLEFT", 0, -42)
     s:SetSize(668, 340)
@@ -1435,7 +1440,8 @@ end
 
 function C.RefreshSettings(page)
     if not page or not page.cadres then return end
-    local sub = page.sub or "cadres"
+    page.sub = "carte"
+    local sub = "carte"
     page.subCadres:Paint(sub == "cadres")
     page.subCarte:Paint(sub == "carte")
     page.cadres:SetShown(sub == "cadres")
@@ -1469,4 +1475,19 @@ function C.RefreshSettings(page)
     local u = c.units[C.sel]
     s.width:SetText(math.floor((tonumber(u.width) or 1) * 100 + .5) .. " %")
     s.height:SetText(math.floor((tonumber(u.height) or 1) * 100 + .5) .. " %")
+end
+
+-- 3.33 : cadres du jeu (joueur, cible, familier, groupe) avec la vie, le mana, l'énergie ou la rage en
+-- chiffres ET en pourcentage, toujours affichés. Réglage du jeu : Options > Interface > Texte de statut.
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function()
+        local db = StreamingTouchDB
+        if type(db) ~= "table" or db.statusV333 or not SetCVar then return end
+        db.statusV333 = true
+        pcall(SetCVar, "statusText", "1")
+        pcall(SetCVar, "statusTextDisplay", "BOTH")
+        pcall(SetCVar, "statusTextPercentage", "1")
+    end)
 end

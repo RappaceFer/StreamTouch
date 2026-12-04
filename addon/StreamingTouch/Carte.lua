@@ -26,6 +26,15 @@ M.THEMES = {
     {"sombre", "Sombre", {.04, .04, .05, 1}, {.3, .3, .33, 1}, 6},
     {"minimal", "Minimal", {1, 1, 1, .45}, {0, 0, 0, 0}, 1.5},
 }
+-- 3.33 : style du cadre. Classique (les thèmes ci-dessus), ou un cadran comme le menu rond : anneau de métal,
+-- graduations gravées, halo, éclat de lumière. La couleur vient du thème choisi ; carré et arrondi ont leur
+-- version carrée. Sur la carte ronde, les graduations tournent très lentement.
+M.STYLES = {
+    {"classique", "Classique"},
+    {"astrolabe", "Astrolabe"},
+    {"montre", "Montre"},
+    {"halo", "Halo"},
+}
 local function Find(list, key)
     for _, x in ipairs(list) do if x[1] == key then return x end end
     return list[1]
@@ -37,6 +46,10 @@ function M.Config()
     if type(c) ~= "table" then
         c = {shape = "rond", theme = "or", size = 170, coords = true, zoom = true}
         StreamingTouchDB.carte = c
+    end
+    if not c.styleV333 then
+        c.styleV333 = true
+        c.style = "astrolabe"
     end
     return c
 end
@@ -78,6 +91,31 @@ function M.Build()
         h.layers[i] = t
     end
     h.shadow, h.edge, h.line = h.layers[1], h.layers[2], h.layers[3]
+    if addon.HD then
+        local d = CreateFrame("Frame", nil, h)
+        d:SetAllPoints(h)
+        d:SetFrameLevel(h:GetFrameLevel())
+        d:EnableMouse(false)
+        local function Layer(sub, add)
+            local tex = d:CreateTexture(nil, "BACKGROUND", nil, sub)
+            tex:SetPoint("CENTER")
+            if add then tex:SetBlendMode("ADD") end
+            if tex.SetSnapToPixelGrid then pcall(tex.SetSnapToPixelGrid, tex, false) end
+            if tex.SetTexelSnappingBias then pcall(tex.SetTexelSnappingBias, tex, 0) end
+            return tex
+        end
+        d.glow, d.rim, d.plate, d.ticks, d.shine = Layer(-7, true), Layer(-6), Layer(-5), Layer(-4), Layer(-3, true)
+        local wait = 0
+        d:SetScript("OnUpdate", function(_, e)
+            wait = wait + e
+            if wait < .05 or not d.spin then return end
+            wait = 0
+            local now = GetTime()
+            d.ticks:SetRotation(-(now % 2400) / 2400 * 2 * math.pi)
+            d.shine:SetRotation(-(now % 75) / 75 * 2 * math.pi)
+        end)
+        h.deco = d
+    end
     h.info = CreateFrame("Frame", nil, h)
     h.info:SetAllPoints()
     h.zone = Text(h.info, 12)
@@ -140,6 +178,40 @@ function M.Paint()
     h.shadow:SetVertexColor(0, 0, 0, theme[1] == "minimal" and 0 or .45)
     h.edge:SetVertexColor(unpack(theme[3]))
     h.line:SetVertexColor(unpack(theme[4]))
+    local style = (c.style or "classique")
+    local d = h.deco
+    local fancy = d and style ~= "classique"
+    for _, t in ipairs(h.layers) do t:SetShown(not fancy) end
+    if d then
+        d:SetShown(fancy)
+        if fancy then
+            local M_ = addon.MEDIA
+            local square = shape[3] == "SQUARE"
+            local er, eg, eb = theme[3][1], theme[3][2], theme[3][3]
+            local ticks = size / .905
+            local rim = ticks * .985 / .9
+            d.glow:SetTexture(M_ .. (square and "carre_halo" or "halo"))
+            d.rim:SetTexture(M_ .. (square and "carre_cadre" or "anneau"))
+            d.plate:SetTexture(M_ .. (square and "carre_verre" or "verre"))
+            d.ticks:SetTexture(M_ .. (square and "carre_graduations" or "astrolabe"))
+            d.shine:SetTexture(M_ .. "eclat")
+            d.glow:SetSize(rim * 1.3, rim * 1.3)
+            d.rim:SetSize(rim, rim)
+            d.plate:SetSize(ticks * .99, ticks * .99)
+            d.ticks:SetSize(ticks, ticks)
+            d.shine:SetSize(rim, rim)
+            d.glow:SetVertexColor(er, eg, eb, .3)
+            d.rim:SetVertexColor(er, eg, eb, 1)
+            d.plate:SetVertexColor(.05, .06, .1, .96)
+            d.ticks:SetVertexColor(er, eg, eb, .6)
+            d.shine:SetVertexColor(1, .95, .8, .8)
+            d.glow:SetShown(style ~= "montre")
+            d.ticks:SetShown(style ~= "halo")
+            d.shine:SetShown(style == "astrolabe" and not square)
+            d.spin = style == "astrolabe" and not square
+            if not d.spin then d.ticks:SetRotation(0) end
+        end
+    end
     for _, b in ipairs(h.zoom) do b:SetShown(c.zoom ~= false) end
     h.zoom[1]:ClearAllPoints()
     h.zoom[1]:SetPoint("CENTER", h, "BOTTOMRIGHT", -size * .15, size * .15)
@@ -343,7 +415,7 @@ function M.BuildSettings(page, G)
     local Pill, Font, Section, Stepper = G.Pill, G.Font, G.Section, G.Stepper
     local s = CreateFrame("Frame", nil, page)
     s:SetPoint("TOPLEFT", 0, -42)
-    s:SetSize(668, 340)
+    s:SetSize(668, 400)
     page.carte = s
     Section(s, "Mini-carte", 0, 0, 290)
     s.on = Pill(s, 120, 30, "Activée", function() M.Set("on", true) end)
@@ -385,6 +457,13 @@ function M.BuildSettings(page, G)
     s.help:SetPoint("TOPLEFT", 0, -312)
     s.help:SetWidth(600)
     s.help:SetJustifyH("LEFT")
+    Section(s, "Style du cadre", 0, -338, 600)
+    s.styles = {}
+    for i, st in ipairs(M.STYLES) do
+        local b = Pill(s, 110, 28, st[2], function() M.Set("style", st[1]) end)
+        b:SetPoint("TOPLEFT", (i - 1) * 116, -360)
+        s.styles[i] = b
+    end
 end
 
 function M.RefreshSettings(page)
@@ -396,6 +475,7 @@ function M.RefreshSettings(page)
     s.reload:SetShown(M.needReload and true or false)
     for i, b in ipairs(s.shapes) do b:Paint((c.shape or "rond") == M.SHAPES[i][1]) end
     for i, b in ipairs(s.themes) do b:Paint((c.theme or "or") == M.THEMES[i][1]) end
+    for i, b in ipairs(s.styles or {}) do b:Paint((c.style or "classique") == M.STYLES[i][1]) end
     s.size:SetText(tostring(math.floor(tonumber(c.size) or 170)))
     s.coords.text:SetText(c.coords == false and "Coordonnées : non" or "Coordonnées : oui")
     s.coords:Paint(c.coords ~= false)
