@@ -43,9 +43,9 @@ public final class FiltreVideo {
     public enum Ambiance {
         AUCUN("aucun", "Aucun", "None", 0f, 1f, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 0f),
         // 1.3.1 : plus lumineux (ombres relevées, gamma), couleurs plus riches, sans vignette.
-        DIVIN("divin", "Divin", "Divine", .6f, 1.12f, 1.06f, .03f, .86f, .05f, .85f, 0f, 1f, 0f, 0f),
+        DIVIN("divin", "Divin", "Divine", .7f, 1.1f, 1.08f, .015f, .92f, .05f, 1f, 0f, 1f, 0f, 0f),
         // 1.3.0 : Divin + le réseau de neurones (stream en demi-définition, l'IA du téléphone le double).
-        IA("ia", "IA maximum", "Max AI", .6f, 1.12f, 1.06f, .03f, .86f, .05f, .3f, 0f, 1f, 0f, 0f),
+        IA("ia", "IA maximum", "Max AI", .7f, 1.1f, 1.08f, .015f, .92f, .05f, .3f, 0f, 1f, 0f, 0f),
         NET("net", "Net", "Sharp", .5f, 1.08f, 1.06f, .015f, .92f, .05f, 1f, 0f, 1f, 0f, 0f),
         ECLATANT("eclatant", "Éclatant", "Vivid", .55f, 1.08f, 1.06f, .01f, .96f, .06f, .55f, 0f, 1f, 0f, 0f),
         CINEMA("cinema", "Cinéma", "Cinema", .3f, 1f, 1.08f, .01f, .95f, .25f, .45f, .22f, 1f, 0f, 0f),
@@ -117,8 +117,11 @@ public final class FiltreVideo {
         FiltreVideo f = actif;
         if (f == null) return a == Ambiance.AUCUN;
         f.reglages = valeurs(c, a);
+        f.magie = magie(a);
         return true;
     }
+
+    static float magie(Ambiance a) { return a == Ambiance.DIVIN || a == Ambiance.IA ? 1f : 0f; }
 
     /**
      * Démarre le filtre vers l'écran donné, si une ambiance est choisie. Rend null sans ambiance ou en cas d'échec :
@@ -134,6 +137,7 @@ public final class FiltreVideo {
             return null;
         }
         FiltreVideo f = new FiltreVideo(valeurs(c, a), largeur, hauteur);
+        f.magie = magie(a);
         if (a == Ambiance.IA && agrandir) {
             f.reseauLourd = ReseauIA.lire(c, ReseauIA.LOURD);
             f.reseauLeger = ReseauIA.lire(c, ReseauIA.LEGER);
@@ -154,6 +158,7 @@ public final class FiltreVideo {
         Ambiance a = ambiance(c);
         if (a == Ambiance.AUCUN || largeur <= 0 || hauteur <= 0) return null;
         FiltreVideo f = new FiltreVideo(valeurs(c, a), largeur, hauteur);
+        f.magie = magie(a);
         if (!f.lancer(null)) {
             f.arreter();
             return null;
@@ -199,6 +204,8 @@ public final class FiltreVideo {
             "uniform vec2 uPas;\n" +
             "uniform float uGrain;\n" +
             "uniform float uVibrance, uSaturation, uContraste, uLumiere, uGamma, uChaleur, uNettete, uVignette, uLissage, uLignes, uContours;\n" +
+            "uniform float uMagie;\n" +
+            "uniform sampler2D uMoy;\n" +
             "varying vec2 vUv;\n" +
             "const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);\n" +
             "float hasard(vec2 p) {\n" +
@@ -255,6 +262,21 @@ public final class FiltreVideo {
             "    float bord = smoothstep(0.06, 0.2, length(vec2(le - lo, ln - ls)));\n" +
             "    c = mix(c, floor(c * 5.0 + 0.5) / 5.0, 0.55 * uContours);\n" +
             "    c *= 1.0 - 0.85 * bord * uContours;\n" +
+            "  }\n" +
+            "  // 3 bis (1.3.2, Divin) : clarté, le contraste local des moyens détails (relief des feuillages, pierres,\n" +
+            "  //    armures), plus fort dans les tons moyens, coupé dans les zones lissées ; puis exposition automatique :\n" +
+            "  //    une scène sombre (forêt, nuit, donjon) est éclaircie en douceur, une scène claire ne bouge pas.\n" +
+            "  if (uMagie > 0.0) {\n" +
+            "    float l0 = dot(c, LUMA);\n" +
+            "    float lb = dot(T(vec2(4.0, 0.0)), LUMA) + dot(T(vec2(-4.0, 0.0)), LUMA) + dot(T(vec2(0.0, 4.0)), LUMA)\n" +
+            "      + dot(T(vec2(0.0, -4.0)), LUMA) + dot(T(vec2(3.0, 3.0)), LUMA) + dot(T(vec2(-3.0, 3.0)), LUMA)\n" +
+            "      + dot(T(vec2(3.0, -3.0)), LUMA) + dot(T(vec2(-3.0, -3.0)), LUMA);\n" +
+            "    lb *= 0.125;\n" +
+            "    float mil = 1.0 - abs(l0 * 2.0 - 1.0);\n" +
+            "    c += clamp(l0 - lb, -0.06, 0.06) * (1.0 - plat) * 0.6 * uMagie * (0.5 + 0.5 * mil);\n" +
+            "    float moy = texture2D(uMoy, vec2(0.5), 12.0).r;\n" +
+            "    float gain = pow(clamp(0.32 / max(moy, 0.02), 1.0, 1.8), 0.6);\n" +
+            "    c *= mix(1.0, gain, uMagie);\n" +
             "  }\n" +
             "  // 4. Couleurs : contraste en courbe douce (pas de blancs ni de noirs écrasés), gamma, chaleur, saturation,\n" +
             "  //    vibrance (pousse surtout les couleurs ternes, épargne les peaux et les couleurs déjà vives).\n" +
@@ -371,6 +393,16 @@ public final class FiltreVideo {
             "  sortie = vec4(clamp(color.xyz, 0.0, 1.0), 1.0);\n" +
             "}\n";
 
+    private static final String PIXELS_MOY =
+            "#extension GL_OES_EGL_image_external : require\n" +
+            "precision mediump float;\n" +
+            "uniform samplerExternalOES uImage;\n" +
+            "varying vec2 vUv;\n" +
+            "void main() {\n" +
+            "  float l = dot(texture2D(uImage, vUv).rgb, vec3(0.2126, 0.7152, 0.0722));\n" +
+            "  gl_FragColor = vec4(l, l, l, 1.0);\n" +
+            "}\n";
+
     /** Le framebuffer 0 : la surface de l'écran elle-même. */
     private static final int ECRAN = 0;
 
@@ -398,6 +430,10 @@ public final class FiltreVideo {
     private boolean tampon16;
     // Mode IA : les deux réseaux lus (le lourd d'abord ; le léger si le téléphone n'arrive pas à suivre).
     private java.util.List<ReseauIA.Passe> reseauLourd, reseauLeger;
+    // 1.3.2 : clarté et exposition automatique (Divin, IA). La lumière moyenne vient d'une petite image 128×64.
+    private volatile float magie;
+    private int programmeMoy, aPosMoy, aTexMoy, uTexMatMoy, imageMoy, tamponMoy, uMagie, uMoy;
+    private boolean moyPrete;
     private ReseauIA reseau;
     private int vues, sautees;
     private final float[] matrice = new float[16];
@@ -533,6 +569,9 @@ public final class FiltreVideo {
         String[] noms = {"uVibrance", "uSaturation", "uContraste", "uLumiere", "uGamma", "uChaleur", "uNettete",
                 "uVignette", "uLissage", "uLignes", "uContours"};
         for (int i = 0; i < noms.length; i++) uReglages[i] = GLES20.glGetUniformLocation(programme, noms[i]);
+        uMagie = GLES20.glGetUniformLocation(programme, "uMagie");
+        uMoy = GLES20.glGetUniformLocation(programme, "uMoy");
+        preparerMoy();
         sommets = ByteBuffer.allocateDirect(CARRE.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         sommets.put(CARRE).position(0);
         if (es3) preparerSR();
@@ -579,6 +618,8 @@ public final class FiltreVideo {
             String etat = sr ? (ia ? "IA " + reseau.nom + " · " : "") + largeur + "×" + hauteur + " → " + ecranL + "×" + ecranH : null;
             if (etat == null ? etatSR != null : !etat.equals(etatSR)) etatSR = etat;
 
+            float m = moyPrete ? magie : 0f;
+            if (m > 0f) mesurerMoy();
             // Passe 1 : couleurs, anti-bandes, netteté. Vers l'image intermédiaire si on agrandit ensuite.
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, sr ? tampon : ECRAN);
             GLES20.glViewport(0, 0, sr ? largeur : ecranL, sr ? hauteur : ecranH);
@@ -590,6 +631,11 @@ public final class FiltreVideo {
             GLES20.glUniform1f(uGrain, sr ? (tampon16 ? 0f : 1f / 255f) : pasCouleur);
             float[] r = reglages;
             for (int i = 0; i < uReglages.length; i++) GLES20.glUniform1f(uReglages[i], r[i]);
+            GLES20.glUniform1f(uMagie, m);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, imageMoy);
+            GLES20.glUniform1i(uMoy, 1);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             carre(aPos, aTex);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
 
@@ -750,6 +796,59 @@ public final class FiltreVideo {
             Log.w(TAG, "Super Résolution indisponible, agrandissement simple", t);
             programmeSR = 0;
         }
+    }
+
+    /** La petite image de lumière moyenne (128×64, avec mipmaps : le dernier niveau est la moyenne). */
+    private void preparerMoy() {
+        try {
+            programmeMoy = programme(SOMMETS, PIXELS_MOY);
+            aPosMoy = GLES20.glGetAttribLocation(programmeMoy, "aPos");
+            aTexMoy = GLES20.glGetAttribLocation(programmeMoy, "aTex");
+            uTexMatMoy = GLES20.glGetUniformLocation(programmeMoy, "uTexMat");
+            int[] id = new int[1];
+            GLES20.glGenTextures(1, id, 0);
+            imageMoy = id[0];
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, imageMoy);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 128, 64, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D);
+            GLES20.glGenFramebuffers(1, id, 0);
+            tamponMoy = id[0];
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, tamponMoy);
+            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, imageMoy, 0);
+            if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) != GLES20.GL_FRAMEBUFFER_COMPLETE) throw new IllegalStateException("moyenne");
+            GLES20.glClearColor(.32f, .32f, .32f, 1f);
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+            GLES20.glClearColor(0f, 0f, 0f, 1f);
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, ECRAN);
+            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D);
+            moyPrete = true;
+        } catch (Throwable e) {
+            Log.w(TAG, "Exposition automatique indisponible", e);
+            moyPrete = false;
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, ECRAN);
+        }
+    }
+
+    /** Met à jour la lumière moyenne (mélangée à 8 % avec les images d'avant : pas de pompage). */
+    private void mesurerMoy() {
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, tamponMoy);
+        GLES20.glViewport(0, 0, 128, 64);
+        GLES20.glUseProgram(programmeMoy);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, idTexture);
+        GLES20.glUniformMatrix4fv(uTexMatMoy, 1, false, matrice, 0);
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendColor(0f, 0f, 0f, .08f);
+        GLES20.glBlendFunc(GLES20.GL_CONSTANT_ALPHA, GLES20.GL_ONE_MINUS_CONSTANT_ALPHA);
+        carre(aPosMoy, aTexMoy);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        GLES20.glDisable(GLES20.GL_BLEND);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, imageMoy);
+        GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D);
     }
 
     /** Mode IA : prépare le réseau (après la Super Résolution, qui fournit l'image intermédiaire en demi-flottant). */
