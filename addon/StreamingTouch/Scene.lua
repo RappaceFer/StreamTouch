@@ -266,14 +266,8 @@ function Sc.Preview()
     Sc.preview = GetTime() + 6
     Sc.Apply(true)
     pcall(Sc.Wave, 1, .25, .15)
-    -- Et le bilan, pour le voir (avec des chiffres d'exemple).
     C_Timer.After(6.2, function()
         pcall(Sc.Wave, 1, .82, .4)
-        if Sc.Config().recap then
-            Sc.recapStats = {at = GetTime() - 6, length = 6, money = (GetMoney and GetMoney() or 0), items = 0,
-                shownUntil = GetTime() + 6}
-            pcall(Sc.ShowRecap)
-        end
     end)
     Say("aperçu du mode combat (6 secondes).")
 end
@@ -373,211 +367,6 @@ function Sc.FightEnd()
     st.length = GetTime() - st.at
     st.shownUntil = GetTime() + 7
     Sc.Wave(1, .82, .4, .7)
-    if Sc.Config().recap and st.length >= 2 then
-        Sc.recapStats = st
-        C_Timer.After(.4, function() pcall(Sc.ShowRecap) end)
-    end
-end
-
-function Sc.BuildRecap()
-    if Sc.recap then return end
-    local TC = addon.TC
-    local f = CreateFrame("Frame", nil, UIParent)
-    f:SetFrameStrata("MEDIUM")
-    f:SetSize(360, 58)
-    f:SetPoint("TOP", UIParent, "TOP", UIParent:GetWidth() * .09, -96)
-    -- 3.47 : les objets ramassés, en icônes (bord de la couleur de rareté, quantité dans le coin).
-    f.icons = {}
-    f:EnableMouse(false)
-    local function disc(layer, r, g, b, a, inset)
-        local t = f:CreateTexture(nil, "BACKGROUND", nil, layer)
-        t:SetTexture("Interface\\Buttons\\WHITE8X8")
-        t:SetVertexColor(r, g, b, a)
-        t:SetPoint("TOPLEFT", inset, -inset)
-        t:SetPoint("BOTTOMRIGHT", -inset, inset)
-        return t
-    end
-    local er, eg, eb = TC("panelEdge")
-    local pr, pg, pb = TC("panel")
-    f.edge = disc(-6, er, eg, eb, .7, 0)
-    f.back = disc(-5, pr, pg, pb, .92, 1.5)
-    -- Liseré doré en haut, qui part du centre.
-    f.shine = f:CreateTexture(nil, "ARTWORK")
-    f.shine:SetTexture("Interface\\Buttons\\WHITE8X8")
-    f.shine:SetHeight(2)
-    f.shine:SetPoint("TOPLEFT", 12, -1.5)
-    f.shine:SetPoint("TOPRIGHT", -12, -1.5)
-    if f.shine.SetGradient and CreateColor then
-        pcall(f.shine.SetGradient, f.shine, "HORIZONTAL", CreateColor(1, .85, .5, 0), CreateColor(1, .85, .5, 1))
-    else
-        f.shine:SetVertexColor(1, .85, .5, .8)
-    end
-    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.title:SetPoint("TOP", 0, -9)
-    f.title:SetTextColor(1, .88, .6)
-    f.line = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    f.line:SetPoint("TOP", f.title, "BOTTOM", 0, -6)
-    -- 3.49 : le total de la session (depuis la connexion), en bas du bilan.
-    f.session = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    f.session:SetPoint("BOTTOM", 0, 8)
-    f.session:SetTextColor(.8, .75, .6)
-    local grp = f:CreateAnimationGroup()
-    local a = grp:CreateAnimation("Alpha")
-    if a.SetFromAlpha then a:SetFromAlpha(0) a:SetToAlpha(1) elseif a.SetChange then a:SetChange(1) end
-    a:SetDuration(.35)
-    local tr = grp:CreateAnimation("Translation")
-    if tr.SetOffset then tr:SetOffset(0, -10) end
-    tr:SetDuration(.35)
-    if tr.SetSmoothing then tr:SetSmoothing("OUT") end
-    f.anim = grp
-    f:Hide()
-    f:SetScript("OnUpdate", function(self, elapsed)
-        self.wait = (self.wait or 0) - elapsed
-        if self.wait <= 0 then
-            self.wait = .25
-            pcall(Sc.FillRecap)
-        end
-        local st = Sc.recapStats
-        local left = st and (st.shownUntil - GetTime()) or 0
-        if left <= 0 then self:Hide() elseif left < .6 then self:SetAlpha(left / .6) end
-    end)
-    Sc.recap = f
-end
-
-function Sc.FillRecap()
-    local f, st = Sc.recap, Sc.recapStats
-    if not f or not st then return end
-    local secs = math.floor((st.length or 0) + .5)
-    f.title:SetText(st.butin and "Butin" or string.format("Combat terminé  ·  %d s", secs))
-    local parts = {}
-    local xp = Sc.Gained(st)
-    if xp > 0 then parts[#parts + 1] = "|cffb48cff+" .. (BreakUpLargeNumbers and BreakUpLargeNumbers(xp) or xp) .. " XP|r" end
-    local money = (GetMoney and GetMoney() or 0) - (st.money or 0)
-    if money > 0 and GetCoinTextureString then parts[#parts + 1] = "+" .. GetCoinTextureString(money) end
-    if xp > 0 then
-        local max = Num(UnitXPMax, "player")
-        if max and max > 0 then
-            parts[#parts] = parts[#parts] .. string.format(" |cff9aa0b4(%.1f %%)|r", xp * 100 / max):gsub("%.", ",", 1)
-        end
-    end
-    local loot = st.loot or {}
-    if #loot == 0 and (st.items or 0) > 0 then
-        parts[#parts + 1] = "|cff8fe08f" .. st.items .. (st.items > 1 and " objets" or " objet") .. "|r"
-    end
-    f.line:SetText(#parts > 0 and table.concat(parts, "     ") or (#loot > 0 and "" or "|cff9aa0b4Rien de gagné cette fois.|r"))
-    -- Icônes du butin.
-    local size, gap = 30, 6
-    local shown = math.min(#loot, 8)
-    for i = 1, shown do
-        local e = loot[i]
-        local b = f.icons[i]
-        if not b then
-            b = CreateFrame("Frame", nil, f)
-            b:SetSize(size, size)
-            b.border = b:CreateTexture(nil, "BORDER")
-            b.border:SetTexture("Interface\\Buttons\\WHITE8X8")
-            b.border:SetAllPoints()
-            b.icon = b:CreateTexture(nil, "ARTWORK")
-            b.icon:SetPoint("TOPLEFT", 2, -2)
-            b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
-            b.icon:SetTexCoord(.08, .92, .08, .92)
-            b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-            b.count:SetPoint("BOTTOMRIGHT", 1, -1)
-            f.icons[i] = b
-        end
-        b.icon:SetTexture(e.icon or 134400)
-        local r, g, bl = 1, 1, 1
-        if e.quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[e.quality] then
-            local c = ITEM_QUALITY_COLORS[e.quality]
-            r, g, bl = c.r, c.g, c.b
-        end
-        b.border:SetVertexColor(r, g, bl, .9)
-        b.count:SetText((e.count or 1) > 1 and e.count or "")
-        b:ClearAllPoints()
-        b:SetPoint("TOP", f, "TOP", (i - (shown + 1) / 2) * (size + gap), parts[1] and -50 or -30)
-        b:Show()
-    end
-    for i = shown + 1, #f.icons do f.icons[i]:Hide() end
-    local iconsW = shown > 0 and (shown * (size + gap) + 40) or 0
-    local se = Sc.session
-    local sline = ""
-    if se then
-        local gold = (GetMoney and GetMoney() or 0) - (se.money or 0)
-        local bits = {}
-        if gold > 0 and GetCoinTextureString then bits[#bits + 1] = GetCoinTextureString(gold) end
-        if (se.xp or 0) > 0 then
-            local mins = math.max(1, (GetTime() - (se.at or GetTime())) / 60)
-            bits[#bits + 1] = "|cffb48cff" .. (BreakUpLargeNumbers and BreakUpLargeNumbers(se.xp) or se.xp) .. " XP|r"
-            if mins >= 5 then
-                bits[#bits + 1] = "|cff9aa0b4" .. (BreakUpLargeNumbers and BreakUpLargeNumbers(math.floor(se.xp * 60 / mins)) or math.floor(se.xp * 60 / mins)) .. " XP/h|r"
-            end
-        end
-        if (se.items or 0) > 0 then bits[#bits + 1] = "|cff8fe08f" .. se.items .. " objets|r" end
-        if #bits > 0 then sline = "Session :  " .. table.concat(bits, "   ") end
-    end
-    f.session:SetText(sline)
-    local extra = sline ~= "" and 18 or 0
-    f:SetWidth(math.max(300, f.line:GetStringWidth() + 60, f.title:GetStringWidth() + 60, iconsW, f.session:GetStringWidth() + 40))
-    f:SetHeight((shown > 0 and (parts[1] and 90 or 70) or 58) + extra)
-end
-
-function Sc.ShowRecap()
-    do return end -- 3.53 : bilan retiré, à la demande
-    Sc.BuildRecap()
-    local f = Sc.recap
-    Sc.FillRecap()
-    f:SetAlpha(1)
-    f:Show()
-    f.anim:Stop()
-    f.anim:Play()
-end
-
--- Un objet ramassé pendant que le bilan est à l'écran : il compte.
-local LOOT_PREFIX
-function Sc.Loot(msg)
-    if type(msg) ~= "string" or Secret(msg) then return end
-    if not LOOT_PREFIX then
-        local pattern = LOOT_ITEM_SELF or "Vous recevez le butin : %s."
-        LOOT_PREFIX = pattern:match("^(.-)%%s") or "Vous recevez le butin"
-    end
-    if msg:sub(1, #LOOT_PREFIX) == LOOT_PREFIX then
-        -- 3.52 : chaque objet compte pour la session. Ramassé après la fin du bilan (corps fouillé plus tard) :
-        -- un nouveau bilan « Butin » s'ouvre avec ses icônes.
-        if Sc.session then Sc.session.items = (Sc.session.items or 0) + 1 end
-        local st
-        if Sc.stats and not Sc.stats.length then
-            st = Sc.stats
-        else
-            st = Sc.recapStats
-            if not st or not st.shownUntil or GetTime() > st.shownUntil then
-                if not Sc.Config().recap then return end
-                st = {at = GetTime(), length = 0, xp = Num(UnitXP, "player"), max = Num(UnitXPMax, "player"),
-                    level = Num(UnitLevel, "player"), money = GetMoney and GetMoney() or 0, items = 0, butin = true,
-                    shownUntil = GetTime() + 5}
-                Sc.recapStats = st
-                C_Timer.After(0, function() pcall(Sc.ShowRecap) end)
-            end
-        end
-        st.items = (st.items or 0) + 1
-        pcall(function()
-            local link = msg:match("|c.-|H(item:[^|]+)|h.-|h|r") or msg:match("|H(item:[^|]+)|h")
-            local id = link and tonumber(link:match("item:(%d+)"))
-            if not id then return end
-            local count = tonumber(msg:match("x(%d+)%.?%s*$")) or 1
-            st.loot = st.loot or {}
-            for _, e in ipairs(st.loot) do
-                if e.id == id then
-                    e.count = e.count + count
-                    return
-                end
-            end
-            local icon = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id))
-            local quality = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
-            if not quality and GetItemInfo then quality = select(3, GetItemInfo(id)) end
-            st.loot[#st.loot + 1] = {id = id, icon = icon, quality = quality, count = count}
-        end)
-        if st.shownUntil then st.shownUntil = math.max(st.shownUntil, GetTime() + 3) end
-    end
 end
 
 -- ===== 3.6 : le compagnon du chasseur ==========================================================
@@ -1159,7 +948,7 @@ end)
 Sc.events = CreateFrame("Frame")
 for _, ev in ipairs({"PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
     "PLAYER_TARGET_CHANGED", "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", "BAG_OPEN",
-    "CHAT_MSG_LOOT", "PLAYER_XP_UPDATE", "UNIT_INVENTORY_CHANGED", "BAG_UPDATE_DELAYED"}) do
+    "PLAYER_XP_UPDATE", "UNIT_INVENTORY_CHANGED", "BAG_UPDATE_DELAYED"}) do
     pcall(Sc.events.RegisterEvent, Sc.events, ev)
 end
 Sc.events:SetScript("OnEvent", function(_, event, arg)
@@ -1205,8 +994,6 @@ Sc.events:SetScript("OnEvent", function(_, event, arg)
     elseif event == "PLAYER_REGEN_ENABLED" then
         if Sc.layersPending then pcall(Sc.Layers) end
         pcall(Sc.FightEnd)
-    elseif event == "CHAT_MSG_LOOT" then
-        pcall(Sc.Loot, arg)
     elseif event == "PLAYER_XP_UPDATE" then
         pcall(Sc.SessionXP)
     elseif event == "UNIT_INVENTORY_CHANGED" or event == "BAG_UPDATE_DELAYED" then
@@ -1291,10 +1078,9 @@ function Sc.BuildSettings(page, G)
 
     Section(s, "Effets", 0, -160, 668)
     Toggle("wave", "Onde", 0, -182, 120, "Interface\\Icons\\Spell_Fire_SealOfFire")
-    Toggle("recap", "Bilan", 126, -182, 100, "Interface\\Icons\\INV_Misc_Coin_01")
-    Toggle("procs", "Alertes", 232, -182, 110, "Interface\\Icons\\Spell_Holy_SurgeOfLight")
-    Toggle("meterPeace", "Dégâts en combat", 348, -182, 168, "Interface\\Icons\\Ability_Warrior_BattleShout")
-    Toggle("minimap", "Carte pâle", 522, -182, 146, "Interface\\Icons\\INV_Misc_Map_01")
+    Toggle("procs", "Alertes", 126, -182, 110, "Interface\\Icons\\Spell_Holy_SurgeOfLight")
+    Toggle("meterPeace", "Dégâts en combat", 242, -182, 168, "Interface\\Icons\\Ability_Warrior_BattleShout")
+    Toggle("minimap", "Carte pâle", 416, -182, 146, "Interface\\Icons\\INV_Misc_Map_01")
 
     Section(s, "Écran", 0, -228, 668)
     Toggle("under", "Fenêtres du jeu devant l'arc", 0, -250, 250, "Interface\\Icons\\INV_Misc_Book_09")
@@ -1531,86 +1317,4 @@ do
         if not SetCVar then return end
         if not pcall(SetCVar, "cameraDistanceMaxZoomFactor", "2.6") then pcall(SetCVar, "cameraDistanceMaxZoomFactor", "2") end
     end)
-end
-
--- 3.49 : butin automatique sans fenêtre. Toucher un corps ramasse tout d'un coup (« butin automatique » du jeu) ;
--- la fenêtre de butin de Blizzard reste invisible. Elle ne réapparaît que s'il reste quelque chose (sacs pleins,
--- objet à jet de dés...). Le bilan du combat montre ce qu'on a ramassé. Et le total de la session (or, XP, objets).
-do
-    local f = CreateFrame("Frame")
-    f:RegisterEvent("PLAYER_ENTERING_WORLD")
-    f:RegisterEvent("PLAYER_XP_UPDATE")
-    local lastXP, lastLevel
-    f:SetScript("OnEvent", function(_, event)
-        pcall(function()
-            if event == "PLAYER_ENTERING_WORLD" then
-                if not Sc.session then
-                    Sc.session = {at = GetTime(), money = GetMoney and GetMoney() or 0, xp = 0, items = 0}
-                end
-                lastXP, lastLevel = UnitXP("player"), UnitLevel("player")
-            elseif event == "PLAYER_XP_UPDATE" then
-                local xp, lvl = UnitXP("player"), UnitLevel("player")
-                if issecretvalue and (issecretvalue(xp) or issecretvalue(lvl)) then return end
-                if lastXP and Sc.session then
-                    local gain = (lvl > (lastLevel or lvl)) and ((UnitXPMax("player") or 0) * 0 + xp) or (xp - lastXP)
-                    if gain > 0 then Sc.session.xp = Sc.session.xp + gain end
-                end
-                lastXP, lastLevel = xp, lvl
-            elseif event == "LOOT_OPENED" and LootFrame then
-                Sc.CacherButin()
-            elseif event == "LOOT_CLOSED" and LootFrame then
-                Sc.butinCache = nil
-                Sc.RemettreButin()
-                LootFrame:SetAlpha(1)
-            end
-        end)
-    end)
-end
-
--- 3.50 : la fenêtre de butin se refaisait voir (son animation d'ouverture remet l'opacité). On la tient
--- invisible pendant tout le ramassage, quoi qu'elle fasse ; elle ne revient que s'il reste un objet.
-function Sc.CacherButin()
-    local lf = LootFrame
-    if not lf then return end
-    if not lf.stButinHook then
-        lf.stButinHook = true
-        hooksecurefunc(lf, "SetAlpha", function(self, a)
-            if Sc.butinCache and a and a > 0 and not self.stButinMoi then
-                self.stButinMoi = true
-                self:SetAlpha(0)
-                self.stButinMoi = nil
-            end
-        end)
-        lf:HookScript("OnShow", function(self)
-            if (GetCVarBool and GetCVarBool("autoLootDefault")) and not IsModifiedClick("AUTOLOOTTOGGLE") then Sc.CacherButin() end
-        end)
-    end
-    Sc.butinCache = true
-    lf.stButinMoi = true
-    lf:SetAlpha(0)
-    lf.stButinMoi = nil
-    if not Sc.butinPoints then
-        Sc.butinPoints = {}
-        for i = 1, lf:GetNumPoints() do Sc.butinPoints[i] = {lf:GetPoint(i)} end
-        lf:ClearAllPoints()
-        lf:SetPoint("TOPRIGHT", UIParent, "TOPLEFT", -4000, 0)
-    end
-    local jeton = {}
-    Sc.butinJeton = jeton
-    C_Timer.After(.6, function()
-        if Sc.butinJeton ~= jeton then return end
-        if lf:IsShown() and GetNumLootItems and GetNumLootItems() > 0 then
-            Sc.butinCache = nil
-            Sc.RemettreButin()
-            lf:SetAlpha(1)
-        end
-    end)
-end
-function Sc.RemettreButin()
-    local lf, pts = LootFrame, Sc.butinPoints
-    Sc.butinPoints = nil
-    if not lf or not pts then return end
-    lf:ClearAllPoints()
-    for _, pt in ipairs(pts) do pcall(lf.SetPoint, lf, unpack(pt)) end
-    if #pts == 0 then lf:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116) end
 end
