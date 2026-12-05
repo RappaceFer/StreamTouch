@@ -539,6 +539,8 @@ public final class Grimoire extends FrameLayout {
                 case AUCUN: d[i] = tr("L'image du PC telle quelle. Aucun coût.", "The PC picture as is. No cost."); break;
                 case DIVIN: d[i] = tr("Le meilleur : sans blocs ni bandes, détails fins, couleurs riches et naturelles.",
                         "The best: no blocks or banding, fine detail, rich natural colours."); break;
+                case IA: d[i] = tr("Réseau de neurones : le PC envoie une image deux fois plus petite, l'IA du téléphone la reconstruit en pleine définition et efface les défauts. Plus fluide et réactif. Au prochain lancement.",
+                        "Neural network: the PC sends a half-size picture, the phone's AI rebuilds it at full resolution and removes artifacts. Smoother, more responsive. Next launch."); break;
                 case NET: d[i] = tr("Plus de détails et des couleurs un peu plus vives.", "More detail, slightly richer colours."); break;
                 case ECLATANT: d[i] = tr("Couleurs pleines, image lumineuse.", "Full colours, bright picture."); break;
                 case CINEMA: d[i] = tr("Chaud et contrasté, bords assombris.", "Warm and contrasted, darker edges."); break;

@@ -288,6 +288,22 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Read the stream preferences
         prefConfig = PreferenceConfiguration.readPreferences(this);
+        // StreamTouch 1.3.0 : mode IA. Le PC envoie la moitié de la définition de l'écran ; le réseau de neurones du
+        // téléphone la double (FiltreVideo / ReseauIA). Flux plus léger, plus réactif, image reconstruite.
+        try {
+            if (!prefConfig.enableHdr && com.limelight.wowtouch.FiltreVideo.modeIA(this)) {
+                Point reel = new Point();
+                getWindowManager().getDefaultDisplay().getRealSize(reel);
+                int grand = Math.max(reel.x, reel.y), petit = Math.min(reel.x, reel.y);
+                if (grand >= 1280 && petit >= 640) {
+                    ecranIA = new Point(grand, petit);
+                    prefConfig.width = (grand / 2) & ~1;
+                    prefConfig.height = (petit / 2) & ~1;
+                }
+            }
+        } catch (Exception ignore) {
+            ecranIA = null;
+        }
         // Streaming Touch 1.2 : téléphone chaud au lancement : 30 images par seconde pour le soulager.
         try {
             if (com.limelight.wowtouch.TouchConfig.limiteChaleur(this) && com.limelight.wowtouch.Appareil.chaud(this)
@@ -303,7 +319,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Enter landscape unless we're on a square screen
         setPreferredOrientationForCurrentDisplay();
 
-        if (prefConfig.stretchVideo || shouldIgnoreInsetsForResolution(prefConfig.width, prefConfig.height)) {
+        if (prefConfig.stretchVideo || ecranIA != null || shouldIgnoreInsetsForResolution(prefConfig.width, prefConfig.height)) {
             // Allow the activity to layout under notches if the fill-screen option
             // was turned on by the user or it's a full-screen native resolution
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -1059,7 +1075,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         }
 
-        if (prefConfig.stretchVideo || aspectRatioMatch) {
+        if (ecranIA != null) {
+            // Mode IA : la surface garde la pleine définition de l'écran, c'est le filtre qui agrandit.
+            streamView.getHolder().setFixedSize(ecranIA.x, ecranIA.y);
+        }
+        else if (prefConfig.stretchVideo || aspectRatioMatch) {
             // Set the surface to the size of the video
             streamView.getHolder().setFixedSize(prefConfig.width, prefConfig.height);
         }
@@ -2879,7 +2899,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     /** Choisit l'ambiance d'image ; rend la raison si elle ne peut pas s'afficher tout de suite, sinon null. */
+    /** Mode IA lancé pour cette partie (taille réelle de l'écran), sinon null. */
+    private Point ecranIA;
+
     public String choisirAmbiance(FiltreVideo.Ambiance a) {
+        boolean voulu = a == FiltreVideo.Ambiance.IA;
+        if (voulu != (ecranIA != null)) {
+            FiltreVideo.choisir(this, a);
+            return voulu ? "Mode IA : il démarre à la prochaine connexion au PC (le stream change de définition)."
+                    : "Le stream reprendra sa pleine définition à la prochaine connexion au PC.";
+        }
         if (FiltreVideo.choisir(this, a)) return null;
         int raison = allumerFiltre();
         if (raison == R.string.st_f_echec) return getString(raison) + " : " + FiltreVideo.derniereErreur();

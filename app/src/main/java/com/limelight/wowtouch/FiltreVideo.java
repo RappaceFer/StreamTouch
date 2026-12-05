@@ -43,6 +43,8 @@ public final class FiltreVideo {
     public enum Ambiance {
         AUCUN("aucun", "Aucun", "None", 0f, 1f, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 0f),
         DIVIN("divin", "Divin", "Divine", .38f, 1.05f, 1.07f, .008f, .97f, .04f, .85f, .06f, 1f, 0f, 0f),
+        // 1.3.0 : Divin + le réseau de neurones (stream en demi-définition, l'IA du téléphone le double).
+        IA("ia", "IA maximum", "Max AI", .38f, 1.05f, 1.07f, .008f, .97f, .04f, .3f, .06f, 1f, 0f, 0f),
         NET("net", "Net", "Sharp", .5f, 1.08f, 1.06f, .015f, .92f, .05f, 1f, 0f, 1f, 0f, 0f),
         ECLATANT("eclatant", "Éclatant", "Vivid", .55f, 1.08f, 1.06f, .01f, .96f, .06f, .55f, 0f, 1f, 0f, 0f),
         CINEMA("cinema", "Cinéma", "Cinema", .3f, 1f, 1.08f, .01f, .95f, .25f, .45f, .22f, 1f, 0f, 0f),
@@ -121,6 +123,9 @@ public final class FiltreVideo {
      * Démarre le filtre vers l'écran donné, si une ambiance est choisie. Rend null sans ambiance ou en cas d'échec :
      * le décodeur écrit alors directement sur l'écran, comme avant.
      */
+    /** Le mode IA est choisi : le stream doit partir en demi-définition (à la prochaine connexion). */
+    public static boolean modeIA(Context c) { return ambiance(c) == Ambiance.IA; }
+
     public static FiltreVideo demarrer(Context c, Surface ecran, int largeur, int hauteur, boolean agrandir) {
         Ambiance a = ambiance(c);
         // agrandir : le stream est plus petit que l'écran, la Super Résolution sert même sans ambiance.
@@ -128,6 +133,10 @@ public final class FiltreVideo {
             return null;
         }
         FiltreVideo f = new FiltreVideo(valeurs(c, a), largeur, hauteur);
+        if (a == Ambiance.IA && agrandir) {
+            f.reseauLourd = ReseauIA.lire(c, ReseauIA.LOURD);
+            f.reseauLeger = ReseauIA.lire(c, ReseauIA.LEGER);
+        }
         if (!f.lancer(ecran)) {
             f.arreter();
             return null;
@@ -386,6 +395,10 @@ public final class FiltreVideo {
     private int programmeSR, aPosSR, aTexSR, uInfosSR, uTranchantSR, uEntreeSR, tampon, imageTampon;
     private volatile String etatSR;
     private boolean tampon16;
+    // Mode IA : les deux réseaux lus (le lourd d'abord ; le léger si le téléphone n'arrive pas à suivre).
+    private java.util.List<ReseauIA.Passe> reseauLourd, reseauLeger;
+    private ReseauIA reseau;
+    private int vues, sautees;
     private final float[] matrice = new float[16];
     private FloatBuffer sommets;
     private final AtomicInteger enAttente = new AtomicInteger();
@@ -522,6 +535,7 @@ public final class FiltreVideo {
         sommets = ByteBuffer.allocateDirect(CARRE.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         sommets.put(CARRE).position(0);
         if (es3) preparerSR();
+        if (es3 && programmeSR != 0 && tampon16) preparerIA(reseauLourd != null ? reseauLourd : reseauLeger);
 
         int[] ids = new int[1];
         GLES20.glGenTextures(1, ids, 0);
@@ -552,6 +566,7 @@ public final class FiltreVideo {
         try {
             int n = enAttente.getAndSet(0);
             for (int i = 0; i < Math.max(1, n); i++) texture.updateTexImage();
+            if (reseau != null) surveillerIA(n);
             texture.getTransformMatrix(matrice);
             int[] taille = new int[2];
             EGL14.eglQuerySurface(affichage, fenetre, EGL14.EGL_WIDTH, taille, 0);
@@ -559,7 +574,8 @@ public final class FiltreVideo {
             int ecranL = taille[0], ecranH = taille[1];
             // Super Résolution seulement si l'écran est vraiment plus grand que le stream.
             boolean sr = programmeSR != 0 && (ecranL > largeur * 1.02f || ecranH > hauteur * 1.02f);
-            String etat = sr ? largeur + "×" + hauteur + " → " + ecranL + "×" + ecranH : null;
+            boolean ia = sr && reseau != null;
+            String etat = sr ? (ia ? "IA " + reseau.nom + " · " : "") + largeur + "×" + hauteur + " → " + ecranL + "×" + ecranH : null;
             if (etat == null ? etatSR != null : !etat.equals(etatSR)) etatSR = etat;
 
             // Passe 1 : couleurs, anti-bandes, netteté. Vers l'image intermédiaire si on agrandit ensuite.
@@ -576,7 +592,10 @@ public final class FiltreVideo {
             carre(aPos, aTex);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
 
-            if (sr) {
+            if (ia) {
+                // Passes 2 à 26 : le réseau de neurones double la définition, puis l'image part à l'écran.
+                reseau.dessiner(imageTampon, ecranL, ecranH, pasCouleur, sommets);
+            } else if (sr) {
                 // Passe 2 : Super Résolution Snapdragon, de la taille du stream à celle de l'écran.
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, ECRAN);
                 GLES20.glViewport(0, 0, ecranL, ecranH);
@@ -605,6 +624,10 @@ public final class FiltreVideo {
         h.post(() -> {
             fini = true;
             try {
+                if (reseau != null) {
+                    reseau.liberer();
+                    reseau = null;
+                }
                 if (texture != null) {
                     texture.setOnFrameAvailableListener(null);
                     texture.release();
@@ -725,6 +748,43 @@ public final class FiltreVideo {
         } catch (Throwable t) {
             Log.w(TAG, "Super Résolution indisponible, agrandissement simple", t);
             programmeSR = 0;
+        }
+    }
+
+    /** Mode IA : prépare le réseau (après la Super Résolution, qui fournit l'image intermédiaire en demi-flottant). */
+    private void preparerIA(java.util.List<ReseauIA.Passe> passes) {
+        if (passes == null) return;
+        try {
+            reseau = new ReseauIA(passes, largeur, hauteur, passes == reseauLeger ? "8" : "16");
+        } catch (Throwable t) {
+            Log.w(TAG, "Réseau IA refusé", t);
+            reseau = null;
+            if (passes != reseauLeger && reseauLeger != null) preparerIA(reseauLeger);
+        }
+        vues = 0;
+        sautees = 0;
+    }
+
+    /**
+     * Mode IA : si le téléphone saute plus d'une image sur huit (il n'arrive pas à suivre), on passe au réseau léger,
+     * puis, s'il ne suit toujours pas, à la Super Résolution Snapdragon (bien plus rapide).
+     */
+    private void surveillerIA(int recues) {
+        vues++;
+        if (recues > 1) sautees += recues - 1;
+        if (vues < 240) return;
+        boolean lent = sautees * 8 > vues;
+        vues = 0;
+        sautees = 0;
+        if (!lent) return;
+        boolean etaitLourd = "16".equals(reseau.nom);
+        reseau.liberer();
+        reseau = null;
+        if (etaitLourd && reseauLeger != null) {
+            Log.i(TAG, "IA : passage au réseau léger");
+            preparerIA(reseauLeger);
+        } else {
+            Log.i(TAG, "IA : trop lourd pour ce téléphone, Super Résolution Snapdragon");
         }
     }
 
