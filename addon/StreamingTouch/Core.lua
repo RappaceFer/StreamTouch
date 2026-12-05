@@ -607,7 +607,8 @@ pcall(function()
     seterrorhandler(function(msg, ...)
         pcall(function()
             local text = tostring(msg)
-            if text:find("StreamingTouch") then
+            -- 3.46 : toutes les erreurs (de n'importe quel addon), pour retrouver un bug qu'on n'a pas lu.
+            if true then
                 local db = _G.StreamingTouchDB
                 if type(db) == "table" then
                     db.errs = db.errs or {}
@@ -655,4 +656,23 @@ do
         if SetCVar then pcall(SetCVar, "taintLog", off and "0" or "1") end
         ST.Say(off and "journal de contrôle éteint." or "journal de contrôle allumé (Logs\\taint.log).")
     end
+end
+
+-- 3.46 : les blocages d'action (« un AddOn a tenté d'appeler une fonction protégée ») vont aussi au carnet.
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("ADDON_ACTION_BLOCKED")
+    f:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+    f:RegisterEvent("MACRO_ACTION_BLOCKED")
+    f:RegisterEvent("MACRO_ACTION_FORBIDDEN")
+    f:SetScript("OnEvent", function(_, event, who, what)
+        pcall(function()
+            local db = _G.StreamingTouchDB
+            if type(db) ~= "table" then return end
+            db.errs = db.errs or {}
+            local stack = debugstack and debugstack(2, 8, 0) or ""
+            table.insert(db.errs, date("%H:%M:%S") .. " " .. event .. " " .. tostring(who) .. " " .. tostring(what) .. " | " .. stack)
+            while #db.errs > 30 do table.remove(db.errs, 1) end
+        end)
+    end)
 end
