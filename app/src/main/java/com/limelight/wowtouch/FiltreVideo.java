@@ -188,8 +188,10 @@ public final class FiltreVideo {
             "attribute vec4 aTex;\n" +
             "uniform mat4 uTexMat;\n" +
             "varying vec2 vUv;\n" +
+            "varying vec2 vEcran;\n" +
             "void main() {\n" +
             "  gl_Position = aPos;\n" +
+            "  vEcran = aTex.xy;\n" +
             "  vUv = (uTexMat * aTex).xy;\n" +
             "}\n";
 
@@ -206,6 +208,9 @@ public final class FiltreVideo {
             "uniform float uVibrance, uSaturation, uContraste, uLumiere, uGamma, uChaleur, uNettete, uVignette, uLissage, uLignes, uContours;\n" +
             "uniform float uMagie;\n" +
             "uniform sampler2D uMoy;\n" +
+            "uniform sampler2D uEclat;\n" +
+            "uniform float uBiais;\n" +
+            "varying vec2 vEcran;\n" +
             "varying vec2 vUv;\n" +
             "const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);\n" +
             "float hasard(vec2 p) {\n" +
@@ -273,7 +278,10 @@ public final class FiltreVideo {
             "      + dot(T(vec2(3.0, -3.0)), LUMA) + dot(T(vec2(-3.0, -3.0)), LUMA);\n" +
             "    lb *= 0.125;\n" +
             "    float mil = 1.0 - abs(l0 * 2.0 - 1.0);\n" +
-            "    c += clamp(l0 - lb, -0.06, 0.06) * (1.0 - plat) * 0.6 * uMagie * (0.5 + 0.5 * mil);\n" +
+            "    float lf = (dot(T(vec2(2.0, 0.0)), LUMA) + dot(T(vec2(-2.0, 0.0)), LUMA) + dot(T(vec2(0.0, 2.0)), LUMA)\n" +
+            "      + dot(T(vec2(0.0, -2.0)), LUMA)) * 0.25;\n" +
+            "    float det = clamp(l0 - lb, -0.08, 0.08) * 0.75 + clamp(l0 - lf, -0.05, 0.05) * 0.45;\n" +
+            "    c += det * (1.0 - plat) * uMagie * (0.5 + 0.5 * mil);\n" +
             "    float moy = texture2D(uMoy, vec2(0.5), 12.0).r;\n" +
             "    float gain = pow(clamp(0.32 / max(moy, 0.02), 1.0, 1.8), 0.6);\n" +
             "    c *= mix(1.0, gain, uMagie);\n" +
@@ -293,6 +301,16 @@ public final class FiltreVideo {
             "  float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));\n" +
             "  l = dot(c, LUMA);\n" +
             "  c = mix(vec3(l), c, 1.0 + uVibrance * (1.0 - sat) * (1.0 - sat));\n" +
+            "  if (uMagie > 0.0) {\n" +
+            "    float lu = dot(c, LUMA);\n" +
+            "    c = mix(vec3(lu), c, 1.0 + 0.28 * uMagie * (1.0 - smoothstep(0.05, 0.35, lu)));\n" +
+            "    float bleu = smoothstep(0.02, 0.15, c.b - max(c.r, c.g)) * smoothstep(0.25, 0.6, lu);\n" +
+            "    c = mix(c, c * vec3(0.9, 0.97, 1.1), 0.65 * bleu * uMagie);\n" +
+            "    vec3 halo = texture2D(uEclat, vEcran, uBiais + 1.5).rgb * 0.45\n" +
+            "      + texture2D(uEclat, vEcran, uBiais + 3.0).rgb * 0.35\n" +
+            "      + texture2D(uEclat, vEcran, uBiais + 4.5).rgb * 0.3;\n" +
+            "    c = 1.0 - (1.0 - clamp(c, 0.0, 1.0)) * (1.0 - clamp(halo * 0.55 * uMagie, 0.0, 1.0));\n" +
+            "  }\n" +
             "  vec2 v = vUv - 0.5;\n" +
             "  c *= 1.0 - uVignette * dot(v, v) * 1.4;\n" +
             "  if (uLignes > 0.0) {\n" +
@@ -403,6 +421,17 @@ public final class FiltreVideo {
             "  gl_FragColor = vec4(l, l, l, 1.0);\n" +
             "}\n";
 
+    private static final String PIXELS_ECLAT =
+            "#extension GL_OES_EGL_image_external : require\n" +
+            "precision mediump float;\n" +
+            "uniform samplerExternalOES uImage;\n" +
+            "varying vec2 vUv;\n" +
+            "void main() {\n" +
+            "  vec3 c = texture2D(uImage, vUv).rgb;\n" +
+            "  float m = max(c.r, max(c.g, c.b));\n" +
+            "  gl_FragColor = vec4(c * smoothstep(0.62, 0.95, m), 1.0);\n" +
+            "}\n";
+
     /** Le framebuffer 0 : la surface de l'écran elle-même. */
     private static final int ECRAN = 0;
 
@@ -434,6 +463,9 @@ public final class FiltreVideo {
     private volatile float magie;
     private int programmeMoy, aPosMoy, aTexMoy, uTexMatMoy, imageMoy, tamponMoy, uMagie, uMoy;
     private boolean moyPrete;
+    // 1.3.3 : le halo des lumières vives.
+    private int programmeEclat, aPosEclat, aTexEclat, uTexMatEclat, imageEclat, tamponEclat, uEclat, uBiais;
+    private boolean eclatPret;
     private ReseauIA reseau;
     private int vues, sautees;
     private final float[] matrice = new float[16];
@@ -571,7 +603,10 @@ public final class FiltreVideo {
         for (int i = 0; i < noms.length; i++) uReglages[i] = GLES20.glGetUniformLocation(programme, noms[i]);
         uMagie = GLES20.glGetUniformLocation(programme, "uMagie");
         uMoy = GLES20.glGetUniformLocation(programme, "uMoy");
+        uEclat = GLES20.glGetUniformLocation(programme, "uEclat");
+        uBiais = GLES20.glGetUniformLocation(programme, "uBiais");
         preparerMoy();
+        preparerEclat();
         sommets = ByteBuffer.allocateDirect(CARRE.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         sommets.put(CARRE).position(0);
         if (es3) preparerSR();
@@ -620,6 +655,7 @@ public final class FiltreVideo {
 
             float m = moyPrete ? magie : 0f;
             if (m > 0f) mesurerMoy();
+            if (m > 0f && eclatPret) mesurerEclat();
             // Passe 1 : couleurs, anti-bandes, netteté. Vers l'image intermédiaire si on agrandit ensuite.
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, sr ? tampon : ECRAN);
             GLES20.glViewport(0, 0, sr ? largeur : ecranL, sr ? hauteur : ecranH);
@@ -635,6 +671,12 @@ public final class FiltreVideo {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, imageMoy);
             GLES20.glUniform1i(uMoy, 1);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE2);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, imageEclat);
+            GLES20.glUniform1i(uEclat, 2);
+            // Le niveau de flou du halo ne dépend pas de la taille de la passe : on annule le niveau automatique.
+            float largeurPasse = sr ? largeur : ecranL;
+            GLES20.glUniform1f(uBiais, (float) (Math.log(largeurPasse / 512f) / Math.log(2)));
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             carre(aPos, aTex);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
@@ -831,6 +873,52 @@ public final class FiltreVideo {
             moyPrete = false;
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, ECRAN);
         }
+    }
+
+    /** L'image des lumières vives, 512×256 avec mipmaps (ses niveaux font un flou doux à plusieurs tailles). */
+    private void preparerEclat() {
+        try {
+            programmeEclat = programme(SOMMETS, PIXELS_ECLAT);
+            aPosEclat = GLES20.glGetAttribLocation(programmeEclat, "aPos");
+            aTexEclat = GLES20.glGetAttribLocation(programmeEclat, "aTex");
+            uTexMatEclat = GLES20.glGetUniformLocation(programmeEclat, "uTexMat");
+            int[] id = new int[1];
+            GLES20.glGenTextures(1, id, 0);
+            imageEclat = id[0];
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, imageEclat);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 512, 256, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D);
+            GLES20.glGenFramebuffers(1, id, 0);
+            tamponEclat = id[0];
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, tamponEclat);
+            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, imageEclat, 0);
+            if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) != GLES20.GL_FRAMEBUFFER_COMPLETE) throw new IllegalStateException("éclat");
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, ECRAN);
+            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D);
+            eclatPret = true;
+        } catch (Throwable e) {
+            Log.w(TAG, "Halo indisponible", e);
+            eclatPret = false;
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, ECRAN);
+        }
+    }
+
+    private void mesurerEclat() {
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, tamponEclat);
+        GLES20.glViewport(0, 0, 512, 256);
+        GLES20.glUseProgram(programmeEclat);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, idTexture);
+        GLES20.glUniformMatrix4fv(uTexMatEclat, 1, false, matrice, 0);
+        carre(aPosEclat, aTexEclat);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, imageEclat);
+        GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D);
     }
 
     /** Met à jour la lumière moyenne (mélangée à 8 % avec les images d'avant : pas de pompage). */
