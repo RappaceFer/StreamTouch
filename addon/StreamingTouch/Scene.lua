@@ -1545,13 +1545,44 @@ do
                 end
                 lastXP, lastLevel = xp, lvl
             elseif event == "LOOT_OPENED" and LootFrame then
-                LootFrame:SetAlpha(0)
-                C_Timer.After(.45, function()
-                    if LootFrame:IsShown() and GetNumLootItems and GetNumLootItems() > 0 then LootFrame:SetAlpha(1) end
-                end)
+                Sc.CacherButin()
             elseif event == "LOOT_CLOSED" and LootFrame then
+                Sc.butinCache = nil
                 LootFrame:SetAlpha(1)
             end
         end)
+    end)
+end
+
+-- 3.50 : la fenêtre de butin se refaisait voir (son animation d'ouverture remet l'opacité). On la tient
+-- invisible pendant tout le ramassage, quoi qu'elle fasse ; elle ne revient que s'il reste un objet.
+function Sc.CacherButin()
+    local lf = LootFrame
+    if not lf then return end
+    if not lf.stButinHook then
+        lf.stButinHook = true
+        hooksecurefunc(lf, "SetAlpha", function(self, a)
+            if Sc.butinCache and a and a > 0 and not self.stButinMoi then
+                self.stButinMoi = true
+                self:SetAlpha(0)
+                self.stButinMoi = nil
+            end
+        end)
+        lf:HookScript("OnShow", function(self)
+            if (GetCVarBool and GetCVarBool("autoLootDefault")) and not IsModifiedClick("AUTOLOOTTOGGLE") then Sc.CacherButin() end
+        end)
+    end
+    Sc.butinCache = true
+    lf.stButinMoi = true
+    lf:SetAlpha(0)
+    lf.stButinMoi = nil
+    local jeton = {}
+    Sc.butinJeton = jeton
+    C_Timer.After(.6, function()
+        if Sc.butinJeton ~= jeton then return end
+        if lf:IsShown() and GetNumLootItems and GetNumLootItems() > 0 then
+            Sc.butinCache = nil
+            lf:SetAlpha(1)
+        end
     end)
 end
