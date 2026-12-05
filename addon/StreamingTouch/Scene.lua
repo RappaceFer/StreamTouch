@@ -448,7 +448,7 @@ function Sc.FillRecap()
     local f, st = Sc.recap, Sc.recapStats
     if not f or not st then return end
     local secs = math.floor((st.length or 0) + .5)
-    f.title:SetText(string.format("Combat terminé  ·  %d s", secs))
+    f.title:SetText(st.butin and "Butin" or string.format("Combat terminé  ·  %d s", secs))
     local parts = {}
     local xp = Sc.Gained(st)
     if xp > 0 then parts[#parts + 1] = "|cffb48cff+" .. (BreakUpLargeNumbers and BreakUpLargeNumbers(xp) or xp) .. " XP|r" end
@@ -534,16 +534,30 @@ end
 -- Un objet ramassé pendant que le bilan est à l'écran : il compte.
 local LOOT_PREFIX
 function Sc.Loot(msg)
-    local st = Sc.recapStats or Sc.stats
-    if not st or type(msg) ~= "string" or Secret(msg) then return end
-    if st.shownUntil and GetTime() > st.shownUntil then return end
+    if type(msg) ~= "string" or Secret(msg) then return end
     if not LOOT_PREFIX then
         local pattern = LOOT_ITEM_SELF or "Vous recevez le butin : %s."
         LOOT_PREFIX = pattern:match("^(.-)%%s") or "Vous recevez le butin"
     end
     if msg:sub(1, #LOOT_PREFIX) == LOOT_PREFIX then
-        st.items = (st.items or 0) + 1
+        -- 3.52 : chaque objet compte pour la session. Ramassé après la fin du bilan (corps fouillé plus tard) :
+        -- un nouveau bilan « Butin » s'ouvre avec ses icônes.
         if Sc.session then Sc.session.items = (Sc.session.items or 0) + 1 end
+        local st
+        if Sc.stats and not Sc.stats.length then
+            st = Sc.stats
+        else
+            st = Sc.recapStats
+            if not st or not st.shownUntil or GetTime() > st.shownUntil then
+                if not Sc.Config().recap then return end
+                st = {at = GetTime(), length = 0, xp = Num(UnitXP, "player"), max = Num(UnitXPMax, "player"),
+                    level = Num(UnitLevel, "player"), money = GetMoney and GetMoney() or 0, items = 0, butin = true,
+                    shownUntil = GetTime() + 5}
+                Sc.recapStats = st
+                C_Timer.After(0, function() pcall(Sc.ShowRecap) end)
+            end
+        end
+        st.items = (st.items or 0) + 1
         pcall(function()
             local link = msg:match("|c.-|H(item:[^|]+)|h.-|h|r") or msg:match("|H(item:[^|]+)|h")
             local id = link and tonumber(link:match("item:(%d+)"))
