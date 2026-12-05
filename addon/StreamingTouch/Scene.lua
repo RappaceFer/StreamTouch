@@ -417,6 +417,10 @@ function Sc.BuildRecap()
     f.title:SetTextColor(1, .88, .6)
     f.line = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     f.line:SetPoint("TOP", f.title, "BOTTOM", 0, -6)
+    -- 3.49 : le total de la session (depuis la connexion), en bas du bilan.
+    f.session = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.session:SetPoint("BOTTOM", 0, 8)
+    f.session:SetTextColor(.8, .75, .6)
     local grp = f:CreateAnimationGroup()
     local a = grp:CreateAnimation("Alpha")
     if a.SetFromAlpha then a:SetFromAlpha(0) a:SetToAlpha(1) elseif a.SetChange then a:SetChange(1) end
@@ -495,8 +499,26 @@ function Sc.FillRecap()
     end
     for i = shown + 1, #f.icons do f.icons[i]:Hide() end
     local iconsW = shown > 0 and (shown * (size + gap) + 40) or 0
-    f:SetWidth(math.max(300, f.line:GetStringWidth() + 60, f.title:GetStringWidth() + 60, iconsW))
-    f:SetHeight(shown > 0 and (parts[1] and 90 or 70) or 58)
+    local se = Sc.session
+    local sline = ""
+    if se then
+        local gold = (GetMoney and GetMoney() or 0) - (se.money or 0)
+        local bits = {}
+        if gold > 0 and GetCoinTextureString then bits[#bits + 1] = GetCoinTextureString(gold) end
+        if (se.xp or 0) > 0 then
+            local mins = math.max(1, (GetTime() - (se.at or GetTime())) / 60)
+            bits[#bits + 1] = "|cffb48cff" .. (BreakUpLargeNumbers and BreakUpLargeNumbers(se.xp) or se.xp) .. " XP|r"
+            if mins >= 5 then
+                bits[#bits + 1] = "|cff9aa0b4" .. (BreakUpLargeNumbers and BreakUpLargeNumbers(math.floor(se.xp * 60 / mins)) or math.floor(se.xp * 60 / mins)) .. " XP/h|r"
+            end
+        end
+        if (se.items or 0) > 0 then bits[#bits + 1] = "|cff8fe08f" .. se.items .. " objets|r" end
+        if #bits > 0 then sline = "Session :  " .. table.concat(bits, "   ") end
+    end
+    f.session:SetText(sline)
+    local extra = sline ~= "" and 18 or 0
+    f:SetWidth(math.max(300, f.line:GetStringWidth() + 60, f.title:GetStringWidth() + 60, iconsW, f.session:GetStringWidth() + 40))
+    f:SetHeight((shown > 0 and (parts[1] and 90 or 70) or 58) + extra)
 end
 
 function Sc.ShowRecap()
@@ -521,6 +543,7 @@ function Sc.Loot(msg)
     end
     if msg:sub(1, #LOOT_PREFIX) == LOOT_PREFIX then
         st.items = (st.items or 0) + 1
+        if Sc.session then Sc.session.items = (Sc.session.items or 0) + 1 end
         pcall(function()
             local link = msg:match("|c.-|H(item:[^|]+)|h.-|h|r") or msg:match("|H(item:[^|]+)|h")
             local id = link and tonumber(link:match("item:(%d+)"))
@@ -1492,5 +1515,43 @@ do
     f:SetScript("OnEvent", function()
         if not SetCVar then return end
         if not pcall(SetCVar, "cameraDistanceMaxZoomFactor", "2.6") then pcall(SetCVar, "cameraDistanceMaxZoomFactor", "2") end
+    end)
+end
+
+-- 3.49 : butin automatique sans fenêtre. Toucher un corps ramasse tout d'un coup (« butin automatique » du jeu) ;
+-- la fenêtre de butin de Blizzard reste invisible. Elle ne réapparaît que s'il reste quelque chose (sacs pleins,
+-- objet à jet de dés...). Le bilan du combat montre ce qu'on a ramassé. Et le total de la session (or, XP, objets).
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    f:RegisterEvent("PLAYER_XP_UPDATE")
+    f:RegisterEvent("LOOT_OPENED")
+    f:RegisterEvent("LOOT_CLOSED")
+    local lastXP, lastLevel
+    f:SetScript("OnEvent", function(_, event)
+        pcall(function()
+            if event == "PLAYER_ENTERING_WORLD" then
+                if not Sc.session then
+                    Sc.session = {at = GetTime(), money = GetMoney and GetMoney() or 0, xp = 0, items = 0}
+                end
+                lastXP, lastLevel = UnitXP("player"), UnitLevel("player")
+                if SetCVar then pcall(SetCVar, "autoLootDefault", "1") end
+            elseif event == "PLAYER_XP_UPDATE" then
+                local xp, lvl = UnitXP("player"), UnitLevel("player")
+                if issecretvalue and (issecretvalue(xp) or issecretvalue(lvl)) then return end
+                if lastXP and Sc.session then
+                    local gain = (lvl > (lastLevel or lvl)) and ((UnitXPMax("player") or 0) * 0 + xp) or (xp - lastXP)
+                    if gain > 0 then Sc.session.xp = Sc.session.xp + gain end
+                end
+                lastXP, lastLevel = xp, lvl
+            elseif event == "LOOT_OPENED" and LootFrame then
+                LootFrame:SetAlpha(0)
+                C_Timer.After(.45, function()
+                    if LootFrame:IsShown() and GetNumLootItems and GetNumLootItems() > 0 then LootFrame:SetAlpha(1) end
+                end)
+            elseif event == "LOOT_CLOSED" and LootFrame then
+                LootFrame:SetAlpha(1)
+            end
+        end)
     end)
 end
