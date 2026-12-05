@@ -522,6 +522,7 @@ function Sc.FillRecap()
 end
 
 function Sc.ShowRecap()
+    do return end -- 3.53 : bilan retiré, à la demande
     Sc.BuildRecap()
     local f = Sc.recap
     Sc.FillRecap()
@@ -1539,8 +1540,6 @@ do
     local f = CreateFrame("Frame")
     f:RegisterEvent("PLAYER_ENTERING_WORLD")
     f:RegisterEvent("PLAYER_XP_UPDATE")
-    f:RegisterEvent("LOOT_OPENED")
-    f:RegisterEvent("LOOT_CLOSED")
     local lastXP, lastLevel
     f:SetScript("OnEvent", function(_, event)
         pcall(function()
@@ -1549,7 +1548,6 @@ do
                     Sc.session = {at = GetTime(), money = GetMoney and GetMoney() or 0, xp = 0, items = 0}
                 end
                 lastXP, lastLevel = UnitXP("player"), UnitLevel("player")
-                if SetCVar then pcall(SetCVar, "autoLootDefault", "1") end
             elseif event == "PLAYER_XP_UPDATE" then
                 local xp, lvl = UnitXP("player"), UnitLevel("player")
                 if issecretvalue and (issecretvalue(xp) or issecretvalue(lvl)) then return end
