@@ -74,7 +74,9 @@ function addon.PetText(btn, text)
 end
 function addon.PetAuto(btn, slot)
     if (StreamingTouchDB or {}).autoTargetOff or not slot then return end
-    local pe = R.PetBar and R.PetBar()[slot]
+    -- 3.44 : R.PetBar n'existe que dans chaque rond (arc, menu), pas dans la table de base.
+    local ring = (R.PetBar and R) or addon.spells or addon.radial
+    local pe = ring and ring.PetBar and ring.PetBar()[slot]
     if not pe then return end
     local line
     if pe.token == "PET_ACTION_ATTACK" then
