@@ -104,6 +104,13 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
     private boolean manette = false, plonge, guide, avaleGeste, edition;
     private TouchKey prochainModif, modifTenu;
     private long dernierEchap = -1000, dernierClavier = -1000;
+    // 1.3.4 : commandes discrètes. Sans toucher pendant 4 s, joysticks et boutons s'effacent presque (15 %) ;
+    // le moindre toucher les ramène aussitôt. Un doigt posé (même immobile) les garde visibles.
+    private static final long FONDU_APRES_MS = 4000, FONDU_DUREE_MS = 700;
+    private static final float FONDU_MIN = .15f;
+    private long dernierToucher = SystemClock.uptimeMillis();
+    private boolean doigtPose;
+    private float fondu = 1f;
     private int opacite = 100;
     // Retours visuels : bannière, carte « Course auto », onde d'un clic, éclat d'un clic droit.
     private String banTitre, banAide;
@@ -303,6 +310,10 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
 
     @Override public boolean onTouchEvent(MotionEvent ev) {
         if (ev.isFromSource(InputDevice.SOURCE_MOUSE)) return false;
+        int quoi = ev.getActionMasked();
+        doigtPose = !(quoi == MotionEvent.ACTION_UP || quoi == MotionEvent.ACTION_CANCEL);
+        dernierToucher = SystemClock.uptimeMillis();
+        if (fondu < 1f) invalidate();
         if (edition) return deplacement(ev);
         if (bord(ev)) return true;
         int geste = ev.getActionMasked(), rang = ev.getActionIndex(), id = ev.getPointerId(rang);
@@ -1146,7 +1157,7 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
     // ---------------------------------------------------------------- Dessin (parure or et cuir, voir Parure)
 
     /** Un réglage d'opacité (0 à 100) combiné à l'opacité générale des commandes, en alpha 0 à 255. */
-    private int alpha(int reglage) { return reglage * opacite * 255 / 10000; }
+    private int alpha(int reglage) { return Math.round(reglage * opacite * 255 / 10000f * fondu); }
 
     @Override protected void onDraw(Canvas toile) {
         if (commandes == null) return;
@@ -1154,6 +1165,15 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
         long maintenant = SystemClock.uptimeMillis();
         doigts.avance(maintenant);
         boolean anime = false;
+        long repos = maintenant - dernierToucher;
+        if (doigtPose || edition || guide || repos < FONDU_APRES_MS) {
+            fondu = 1f;
+            if (!doigtPose && !edition && !guide) postInvalidateDelayed(FONDU_APRES_MS - repos + 16);
+        } else {
+            float t = Math.min(1f, (repos - FONDU_APRES_MS) / (float) FONDU_DUREE_MS);
+            fondu = 1f - (1f - FONDU_MIN) * t;
+            if (t < 1f) anime = true;
+        }
         int l = getWidth(), h = getHeight();
         Context c = getContext();
         if (!manette) {

@@ -1484,3 +1484,13 @@ do
         addon.Say(db.allureOff and "point marche / course enlevé." or "point marche / course remis.")
     end
 end
+
+-- 3.48 : la caméra peut reculer au maximum que le jeu permet (à chaque connexion).
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    f:SetScript("OnEvent", function()
+        if not SetCVar then return end
+        if not pcall(SetCVar, "cameraDistanceMaxZoomFactor", "2.6") then pcall(SetCVar, "cameraDistanceMaxZoomFactor", "2") end
+    end)
+end
