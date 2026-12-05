@@ -42,9 +42,10 @@ public final class FiltreVideo {
      */
     public enum Ambiance {
         AUCUN("aucun", "Aucun", "None", 0f, 1f, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 0f),
-        DIVIN("divin", "Divin", "Divine", .38f, 1.05f, 1.07f, .008f, .97f, .04f, .85f, .06f, 1f, 0f, 0f),
+        // 1.3.1 : plus lumineux (ombres relevées, gamma), couleurs plus riches, sans vignette.
+        DIVIN("divin", "Divin", "Divine", .6f, 1.12f, 1.06f, .03f, .86f, .05f, .85f, 0f, 1f, 0f, 0f),
         // 1.3.0 : Divin + le réseau de neurones (stream en demi-définition, l'IA du téléphone le double).
-        IA("ia", "IA maximum", "Max AI", .38f, 1.05f, 1.07f, .008f, .97f, .04f, .3f, .06f, 1f, 0f, 0f),
+        IA("ia", "IA maximum", "Max AI", .6f, 1.12f, 1.06f, .03f, .86f, .05f, .3f, 0f, 1f, 0f, 0f),
         NET("net", "Net", "Sharp", .5f, 1.08f, 1.06f, .015f, .92f, .05f, 1f, 0f, 1f, 0f, 0f),
         ECLATANT("eclatant", "Éclatant", "Vivid", .55f, 1.08f, 1.06f, .01f, .96f, .06f, .55f, 0f, 1f, 0f, 0f),
         CINEMA("cinema", "Cinéma", "Cinema", .3f, 1f, 1.08f, .01f, .95f, .25f, .45f, .22f, 1f, 0f, 0f),
