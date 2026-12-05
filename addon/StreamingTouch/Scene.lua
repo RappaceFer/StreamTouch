@@ -20,7 +20,7 @@ local function DB()
 end
 
 Sc.DEFAULT = {on = true, delay = 3, chat = true, guide = true, quests = true, minimap = false,
-    meterPeace = true, vignette = true, procs = true, bags = false, under = true, keepStep = true, recap = true, wave = true,
+    meterPeace = true, vignette = true, procs = true, bags = false, under = true, keepStep = true, wave = true,
     ammo = true, session = true, guideTop = true}
 
 function Sc.Config()
