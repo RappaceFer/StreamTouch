@@ -1735,3 +1735,66 @@ do
         C_Timer.After(.3, function() pcall(Apply) end)
     end)
 end
+
+-- 3.45 : la barre de vie du familier (cadre Blizzard) clignote en rouge sous 40 %. Pas de bouton.
+-- En combat la vie est un secret : une courbe de couleur (en escalier) donne l'alpha sans comparer.
+do
+    local alarm, curve
+    local function Bar()
+        local pf = PetFrame
+        return pf and (pf.healthbar or PetFrameHealthBar or (pf.PetFrameContent and pf.PetFrameContent.HealthBar))
+    end
+    local function Build()
+        local bar = Bar()
+        if alarm or not bar then return alarm end
+        alarm = CreateFrame("Frame", nil, bar)
+        alarm.stOurs = true
+        alarm:SetAllPoints(bar)
+        alarm:SetFrameLevel(bar:GetFrameLevel() + 5)
+        local tex = alarm:CreateTexture(nil, "OVERLAY")
+        tex:SetPoint("TOPLEFT", -3, 3)
+        tex:SetPoint("BOTTOMRIGHT", 3, -3)
+        tex:SetColorTexture(1, 1, 1, 1)
+        tex:SetBlendMode("ADD")
+        tex:SetVertexColor(1, .1, .05, 0)
+        alarm.tex = tex
+        local g = alarm:CreateAnimationGroup()
+        g:SetLooping("BOUNCE")
+        local a = g:CreateAnimation("Alpha")
+        a:SetFromAlpha(.25)
+        a:SetToAlpha(.85)
+        a:SetDuration(.45)
+        g:Play()
+        if C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor then
+            pcall(function()
+                curve = C_CurveUtil.CreateColorCurve()
+                if Enum and Enum.LuaCurveType and Enum.LuaCurveType.Step then curve:SetType(Enum.LuaCurveType.Step) end
+                curve:AddPoint(0, CreateColor(1, .1, .05, 1))
+                curve:AddPoint(.4, CreateColor(1, .1, .05, 0))
+            end)
+        end
+        return alarm
+    end
+    local function Update()
+        if not UnitExists("pet") or UnitIsDead("pet") then
+            if alarm then alarm.tex:SetVertexColor(1, .1, .05, 0) end
+            return
+        end
+        if not Build() then return end
+        local hp, max = UnitHealth("pet"), UnitHealthMax("pet")
+        local secret = issecretvalue and (issecretvalue(hp) or issecretvalue(max))
+        if not secret and max and max > 0 then
+            alarm.tex:SetVertexColor(1, .1, .05, (hp / max < .4) and 1 or 0)
+        elseif curve and UnitHealthPercent then
+            local ok, col = pcall(UnitHealthPercent, "pet", true, curve)
+            if ok and col and col.GetRGBA then pcall(alarm.tex.SetVertexColor, alarm.tex, col:GetRGBA()) end
+        end
+    end
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+    ev:RegisterEvent("UNIT_PET")
+    ev:RegisterUnitEvent("UNIT_HEALTH", "pet")
+    ev:RegisterUnitEvent("UNIT_MAXHEALTH", "pet")
+    ev:SetScript("OnEvent", function() pcall(Update) end)
+    C_Timer.NewTicker(.5, function() pcall(Update) end)
+end

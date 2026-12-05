@@ -2746,6 +2746,10 @@ function R.Layout()
         pcall(R.Squeeze, cfg)
         pages = cfg.pages
     end
+    if R.opts.fixed and not cfg.holdsV345 then
+        cfg.holdsV345 = true
+        pcall(R.FillHolds, cfg)
+    end
     local count = math.min(#pages, R.MAXPAGES)
     if R.opts.hideUnknown then R.ScanKnown() end
     local visible = {}
@@ -3960,7 +3964,21 @@ function R.AutoLearn(id, tab)
     local Q = addon.barre
     local qitems = Q and Q.Config and Q.Config().items
     for _, it in ipairs(qitems or {}) do if same(it) then return end end
+    for _, page in ipairs(R.cfg.pages or {}) do
+        for _, it in ipairs(page.items or {}) do
+            local pair = not it.hold and R.PairFor(it)
+            if pair and pair.a == "SPELL" and SpellName(pair.spell) == name then
+                it.hold = {a = "SPELL", spell = id}
+                R.Apply()
+                Say("nouveau sort posé en second sort de « " .. (it.label or SpellName(it.spell) or "?") .. " » : " .. name .. ".")
+                return
+            end
+        end
+    end
     local item = {a = "SPELL", spell = id, label = name}
+    local pair = R.PairFor(item)
+    local pname = pair and pair.a == "SPELL" and SpellName(pair.spell)
+    if pair and pname and not R.UsedNames(R.cfg)[pname] and R.Known(pair) then item.hold = {a = "SPELL", spell = pair.spell} end
     for _, page in ipairs(R.cfg.pages or {}) do
         if #page.items < R.MAXITEMS then
             page.items[#page.items + 1] = item
@@ -3986,6 +4004,39 @@ function R.DropOn(b)
     if not page then return R.Drop(R.ring and R.ring:GetAttribute("current") or 1) end
     local at
     for i, item in ipairs(page.items) do if item == b.item then at = i break end end
+    if at and not InCombatLockdown() and R.opts.fixed then
+        local list = CursorItems()
+        local new = list and #list == 1 and list[1]
+        local old = page.items[at]
+        local simple = {SPELL = true, MACRO = true, TEXT = true, ITEM = true}
+        if new and new.a ~= "FLYOUT" and simple[old.a] then
+            local oldName = old.label or (old.a == "SPELL" and SpellName(old.spell)) or old.macro or "?"
+            -- Lâché sur la médaille (le rond du haut) : devient le second sort du bouton.
+            local medal = b.holdFrame and b.holdFrame:IsShown() and b.holdFrame:IsMouseOver()
+            if medal or (not old.hold and #page.items >= R.MAXITEMS and IsShiftKeyDown and IsShiftKeyDown()) then
+                if ClearCursor then ClearCursor() end
+                old.hold = new
+                R.Apply()
+                Say("second sort de « " .. oldName .. " » : " .. (new.label or "?") .. ".")
+                return
+            end
+            if #page.items >= R.MAXITEMS then
+                if ClearCursor then ClearCursor() end
+                page.items[at] = new
+                local Q = addon.barre
+                local q = Q and Q.Config and Q.Config().items
+                local moved = false
+                if q and Q.MAX and #q < Q.MAX then
+                    q[#q + 1] = old
+                    moved = true
+                    pcall(Q.Layout)
+                end
+                R.Apply()
+                Say((new.label or "?") .. " remplace " .. oldName .. (moved and " (rangé dans Divers)." or "."))
+                return
+            end
+        end
+    end
     R.Drop(b.page, at)
 end
 
@@ -4508,10 +4559,122 @@ R.HOLD_PAIRS = {
     [982] = {a = "SPELL", spell = 136},      -- Ressusciter le familier : Guérison du familier
     [1499] = {a = "SPELL", spell = 13809},   -- Piège givrant : Piège de givre
     [13795] = {a = "SPELL", spell = 13813},  -- Piège d'immolation : Piège explosif
+    -- 3.45 : les autres classes.
+    [78] = {a = "SPELL", spell = 845},       -- Guerrier : Frappe héroïque : Enchaînement
+    [772] = {a = "SPELL", spell = 1715},     -- Pourfendre : Brise-genou
+    [100] = {a = "SPELL", spell = 20252},    -- Charge : Interception
+    [6343] = {a = "SPELL", spell = 1160},    -- Coup de tonnerre : Cri démoralisant
+    [6673] = {a = "SPELL", spell = 2687},    -- Cri de guerre : Rage sanguinaire
+    [7384] = {a = "SPELL", spell = 5308},    -- Fulgurance : Exécution
+    [2565] = {a = "SPELL", spell = 72},      -- Maîtrise du blocage : Coup de bouclier
+    [7386] = {a = "SPELL", spell = 355},     -- Fracasser armure : Provocation
+    [23881] = {a = "SPELL", spell = 1680},   -- Sanguinaire : Tourbillon
+    [116] = {a = "SPELL", spell = 122},      -- Mage : Éclair de givre : Nova de givre
+    [133] = {a = "SPELL", spell = 2136},     -- Boule de feu : Trait de feu
+    [5143] = {a = "SPELL", spell = 1449},    -- Projectiles des arcanes : Explosion des arcanes
+    [118] = {a = "SPELL", spell = 2139},     -- Métamorphose : Contresort
+    [168] = {a = "SPELL", spell = 1459},     -- Armure de givre : Intelligence des arcanes
+    [120] = {a = "SPELL", spell = 10},       -- Cône de froid : Blizzard
+    [5504] = {a = "SPELL", spell = 587},     -- Invocation d'eau : Invocation de nourriture
+    [585] = {a = "SPELL", spell = 14914},    -- Prêtre : Châtiment : Flammes sacrées
+    [2050] = {a = "SPELL", spell = 2054},    -- Soins inférieurs : Soins
+    [2061] = {a = "SPELL", spell = 139},     -- Soins rapides : Rénovation
+    [17] = {a = "SPELL", spell = 1243},      -- Mot de pouvoir : Bouclier : Robustesse
+    [589] = {a = "SPELL", spell = 8092},     -- Mot de l'ombre : Douleur : Attaque mentale
+    [8122] = {a = "SPELL", spell = 586},     -- Cri psychique : Oubli
+    [588] = {a = "SPELL", spell = 527},      -- Feu intérieur : Dissipation de la magie
+    [1752] = {a = "SPELL", spell = 2098},    -- Voleur : Attaque pernicieuse : Éviscération
+    [53] = {a = "SPELL", spell = 8676},      -- Attaque sournoise : Embuscade
+    [1776] = {a = "SPELL", spell = 1766},    -- Suriner : Coup de pied
+    [6770] = {a = "SPELL", spell = 1833},    -- Assommer : Coup bas
+    [408] = {a = "SPELL", spell = 5171},     -- Aiguillon perfide : Débiter
+    [2983] = {a = "SPELL", spell = 5277},    -- Sprint : Évasion
+    [1784] = {a = "SPELL", spell = 1856},    -- Camouflage : Disparition
+    [703] = {a = "SPELL", spell = 1943},     -- Garrot : Rupture
+    [5176] = {a = "SPELL", spell = 8921},    -- Druide : Colère : Éclat lunaire
+    [5185] = {a = "SPELL", spell = 774},     -- Toucher guérisseur : Récupération
+    [339] = {a = "SPELL", spell = 2637},     -- Sarments : Hibernation
+    [1126] = {a = "SPELL", spell = 467},     -- Marque du fauve : Épines
+    [6807] = {a = "SPELL", spell = 779},     -- Mutiler : Balayage
+    [1082] = {a = "SPELL", spell = 1079},    -- Griffe : Déchirure
+    [1822] = {a = "SPELL", spell = 22568},   -- Griffure : Morsure féroce
+    [5487] = {a = "SPELL", spell = 768},     -- Forme d'ours : Forme de félin
+    [21084] = {a = "SPELL", spell = 20271},  -- Paladin : Sceau de piété : Jugement
+    [635] = {a = "SPELL", spell = 19750},    -- Lumière sacrée : Éclair lumineux
+    [19740] = {a = "SPELL", spell = 19742},  -- Bénédiction de puissance : Bénédiction de sagesse
+    [498] = {a = "SPELL", spell = 633},      -- Protection divine : Imposition des mains
+    [465] = {a = "SPELL", spell = 7294},     -- Aura de dévotion : Aura de vindicte
+    [403] = {a = "SPELL", spell = 421},      -- Chaman : Éclair : Chaîne d'éclairs
+    [8042] = {a = "SPELL", spell = 8056},    -- Horion de terre : Horion de givre
+    [8050] = {a = "SPELL", spell = 370},     -- Horion de flammes : Purge
+    [331] = {a = "SPELL", spell = 8004},     -- Vague de soins : Vague de soins inférieurs
+    [8017] = {a = "SPELL", spell = 8232},    -- Arme Croque-roc : Arme Furie-des-vents
+    [324] = {a = "SPELL", spell = 2645},     -- Bouclier de foudre : Loup fantôme
+    [3599] = {a = "SPELL", spell = 1535},    -- Totem incendiaire : Totem Nova de feu
+    [5394] = {a = "SPELL", spell = 5675},    -- Totem guérisseur : Totem Fontaine de mana
+    [686] = {a = "SPELL", spell = 348},      -- Démoniste : Trait de l'ombre : Immolation
+    [172] = {a = "SPELL", spell = 980},      -- Corruption : Malédiction d'agonie
+    [5782] = {a = "SPELL", spell = 5484},    -- Peur : Hurlement de terreur
+    [689] = {a = "SPELL", spell = 1120},     -- Drain de vie : Siphon d'âme
+    [687] = {a = "SPELL", spell = 755},      -- Peau de démon : Captation de vie
+    [702] = {a = "SPELL", spell = 704},      -- Malédiction de faiblesse : Malédiction de témérité
+    [6201] = {a = "SPELL", spell = 693},     -- Pierre de soins : Pierre d'âme
     ["/petattack"] = FOLLOW,                 -- Familier : attaque / revient
     ["/petstay"] = FOLLOW,
     ["/petdefensive"] = {a = "TEXT", text = "/petpassive", label = "Passif", icon = "Interface\\Icons\\Ability_Seal"},
 }
+-- 3.45 : les paires par nom du sort (n'importe quel rang), et leur pose (une fois, puis à chaque sort appris).
+function R.PairFor(item)
+    if type(item) ~= "table" then return end
+    if item.a == "TEXT" then return R.HOLD_PAIRS[string.lower(item.text or "")] end
+    if item.a ~= "SPELL" then return end
+    if R.HOLD_PAIRS[item.spell] then return R.HOLD_PAIRS[item.spell] end
+    if not R.pairNames then
+        R.pairNames = {}
+        for k, v in pairs(R.HOLD_PAIRS) do
+            if type(k) == "number" then
+                local n = SpellName(k)
+                if n then R.pairNames[n] = v end
+            end
+        end
+    end
+    local n = SpellName(item.spell) or item.label
+    return n and R.pairNames[n]
+end
+function R.UsedNames(cfg)
+    local used = {}
+    local function add(it)
+        if type(it) ~= "table" then return end
+        if it.a == "SPELL" then
+            local n = SpellName(it.spell) or it.label
+            if n then used[n] = true end
+        end
+        add(it.hold)
+    end
+    for _, pg in ipairs(cfg.pages or {}) do
+        for _, it in ipairs(pg.items or {}) do add(it) end
+    end
+    local Q = addon.barre
+    for _, it in ipairs((Q and Q.Config and Q.Config().items) or {}) do add(it) end
+    return used
+end
+function R.FillHolds(cfg)
+    local used = R.UsedNames(cfg)
+    local n = 0
+    for _, pg in ipairs(cfg.pages or {}) do
+        for _, item in ipairs(pg.items or {}) do
+            local pair = not item.hold and R.PairFor(item)
+            local pname = pair and pair.a == "SPELL" and SpellName(pair.spell)
+            if pair and (pair.a ~= "SPELL" or (pname and not used[pname])) then
+                item.hold = {}
+                for k, v in pairs(pair) do item.hold[k] = v end
+                if pname then used[pname] = true end
+                n = n + 1
+            end
+        end
+    end
+    return n
+end
 function R.SuggestSetup(cfg)
     local pages = cfg.pages
     local layer, combat
@@ -5343,6 +5506,10 @@ function Q.PaintHandle()
     local h = Q.handle
     if not h then return end
     local P = addon.spells
+    if InCombatLockdown() then
+        pcall(P.Lit, h, Q.bar:IsShown())
+        return
+    end
     P.Paint(h, Q.HANDLE, Q.HANDLE_ICON, "or", "round", Q.Config().name or "Barre")
     P.Lit(h, Q.bar:IsShown())
 end
