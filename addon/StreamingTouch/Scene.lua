@@ -1548,6 +1548,7 @@ do
                 Sc.CacherButin()
             elseif event == "LOOT_CLOSED" and LootFrame then
                 Sc.butinCache = nil
+                Sc.RemettreButin()
                 LootFrame:SetAlpha(1)
             end
         end)
@@ -1576,13 +1577,28 @@ function Sc.CacherButin()
     lf.stButinMoi = true
     lf:SetAlpha(0)
     lf.stButinMoi = nil
+    if not Sc.butinPoints then
+        Sc.butinPoints = {}
+        for i = 1, lf:GetNumPoints() do Sc.butinPoints[i] = {lf:GetPoint(i)} end
+        lf:ClearAllPoints()
+        lf:SetPoint("TOPRIGHT", UIParent, "TOPLEFT", -4000, 0)
+    end
     local jeton = {}
     Sc.butinJeton = jeton
     C_Timer.After(.6, function()
         if Sc.butinJeton ~= jeton then return end
         if lf:IsShown() and GetNumLootItems and GetNumLootItems() > 0 then
             Sc.butinCache = nil
+            Sc.RemettreButin()
             lf:SetAlpha(1)
         end
     end)
+end
+function Sc.RemettreButin()
+    local lf, pts = LootFrame, Sc.butinPoints
+    Sc.butinPoints = nil
+    if not lf or not pts then return end
+    lf:ClearAllPoints()
+    for _, pt in ipairs(pts) do pcall(lf.SetPoint, lf, unpack(pt)) end
+    if #pts == 0 then lf:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116) end
 end
