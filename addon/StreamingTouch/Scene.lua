@@ -385,7 +385,9 @@ function Sc.BuildRecap()
     local f = CreateFrame("Frame", nil, UIParent)
     f:SetFrameStrata("MEDIUM")
     f:SetSize(360, 58)
-    f:SetPoint("TOP", UIParent, "TOP", 0, -96)
+    f:SetPoint("TOP", UIParent, "TOP", UIParent:GetWidth() * .09, -96)
+    -- 3.47 : les objets ramassés, en icônes (bord de la couleur de rareté, quantité dans le coin).
+    f.icons = {}
     f:EnableMouse(false)
     local function disc(layer, r, g, b, a, inset)
         local t = f:CreateTexture(nil, "BACKGROUND", nil, layer)
@@ -448,9 +450,53 @@ function Sc.FillRecap()
     if xp > 0 then parts[#parts + 1] = "|cffb48cff+" .. (BreakUpLargeNumbers and BreakUpLargeNumbers(xp) or xp) .. " XP|r" end
     local money = (GetMoney and GetMoney() or 0) - (st.money or 0)
     if money > 0 and GetCoinTextureString then parts[#parts + 1] = "+" .. GetCoinTextureString(money) end
-    if (st.items or 0) > 0 then parts[#parts + 1] = "|cff8fe08f" .. st.items .. (st.items > 1 and " objets" or " objet") .. "|r" end
-    f.line:SetText(#parts > 0 and table.concat(parts, "     ") or "|cff9aa0b4Rien de gagné cette fois.|r")
-    f:SetWidth(math.max(300, f.line:GetStringWidth() + 60, f.title:GetStringWidth() + 60))
+    if xp > 0 then
+        local max = Num(UnitXPMax, "player")
+        if max and max > 0 then
+            parts[#parts] = parts[#parts] .. string.format(" |cff9aa0b4(%.1f %%)|r", xp * 100 / max):gsub("%.", ",", 1)
+        end
+    end
+    local loot = st.loot or {}
+    if #loot == 0 and (st.items or 0) > 0 then
+        parts[#parts + 1] = "|cff8fe08f" .. st.items .. (st.items > 1 and " objets" or " objet") .. "|r"
+    end
+    f.line:SetText(#parts > 0 and table.concat(parts, "     ") or (#loot > 0 and "" or "|cff9aa0b4Rien de gagné cette fois.|r"))
+    -- Icônes du butin.
+    local size, gap = 30, 6
+    local shown = math.min(#loot, 8)
+    for i = 1, shown do
+        local e = loot[i]
+        local b = f.icons[i]
+        if not b then
+            b = CreateFrame("Frame", nil, f)
+            b:SetSize(size, size)
+            b.border = b:CreateTexture(nil, "BORDER")
+            b.border:SetTexture("Interface\\Buttons\\WHITE8X8")
+            b.border:SetAllPoints()
+            b.icon = b:CreateTexture(nil, "ARTWORK")
+            b.icon:SetPoint("TOPLEFT", 2, -2)
+            b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+            b.icon:SetTexCoord(.08, .92, .08, .92)
+            b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+            b.count:SetPoint("BOTTOMRIGHT", 1, -1)
+            f.icons[i] = b
+        end
+        b.icon:SetTexture(e.icon or 134400)
+        local r, g, bl = 1, 1, 1
+        if e.quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[e.quality] then
+            local c = ITEM_QUALITY_COLORS[e.quality]
+            r, g, bl = c.r, c.g, c.b
+        end
+        b.border:SetVertexColor(r, g, bl, .9)
+        b.count:SetText((e.count or 1) > 1 and e.count or "")
+        b:ClearAllPoints()
+        b:SetPoint("TOP", f, "TOP", (i - (shown + 1) / 2) * (size + gap), parts[1] and -50 or -30)
+        b:Show()
+    end
+    for i = shown + 1, #f.icons do f.icons[i]:Hide() end
+    local iconsW = shown > 0 and (shown * (size + gap) + 40) or 0
+    f:SetWidth(math.max(300, f.line:GetStringWidth() + 60, f.title:GetStringWidth() + 60, iconsW))
+    f:SetHeight(shown > 0 and (parts[1] and 90 or 70) or 58)
 end
 
 function Sc.ShowRecap()
@@ -475,6 +521,23 @@ function Sc.Loot(msg)
     end
     if msg:sub(1, #LOOT_PREFIX) == LOOT_PREFIX then
         st.items = (st.items or 0) + 1
+        pcall(function()
+            local link = msg:match("|c.-|H(item:[^|]+)|h.-|h|r") or msg:match("|H(item:[^|]+)|h")
+            local id = link and tonumber(link:match("item:(%d+)"))
+            if not id then return end
+            local count = tonumber(msg:match("x(%d+)%.?%s*$")) or 1
+            st.loot = st.loot or {}
+            for _, e in ipairs(st.loot) do
+                if e.id == id then
+                    e.count = e.count + count
+                    return
+                end
+            end
+            local icon = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id))
+            local quality = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
+            if not quality and GetItemInfo then quality = select(3, GetItemInfo(id)) end
+            st.loot[#st.loot + 1] = {id = id, icon = icon, quality = quality, count = count}
+        end)
         if st.shownUntil then st.shownUntil = math.max(st.shownUntil, GetTime() + 3) end
     end
 end
