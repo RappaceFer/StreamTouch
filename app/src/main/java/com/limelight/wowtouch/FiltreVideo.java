@@ -284,7 +284,8 @@ public final class FiltreVideo {
             "    c += det * (1.0 - plat) * uMagie * (0.5 + 0.5 * mil);\n" +
             "    float moy = texture2D(uMoy, vec2(0.5), 12.0).r;\n" +
             "    float gain = pow(clamp(0.32 / max(moy, 0.02), 1.0, 1.8), 0.6);\n" +
-            "    c *= mix(1.0, gain, uMagie);\n" +
+            "    float lc = dot(c, LUMA);\n" +
+            "    c *= mix(1.0, gain, uMagie * (1.0 - smoothstep(0.45, 0.85, lc)));\n" +
             "  }\n" +
             "  // 4. Couleurs : contraste en courbe douce (pas de blancs ni de noirs écrasés), gamma, chaleur, saturation,\n" +
             "  //    vibrance (pousse surtout les couleurs ternes, épargne les peaux et les couleurs déjà vives).\n" +
@@ -306,9 +307,12 @@ public final class FiltreVideo {
             "    c = mix(vec3(lu), c, 1.0 + 0.28 * uMagie * (1.0 - smoothstep(0.05, 0.35, lu)));\n" +
             "    float bleu = smoothstep(0.02, 0.15, c.b - max(c.r, c.g)) * smoothstep(0.25, 0.6, lu);\n" +
             "    c = mix(c, c * vec3(0.9, 0.97, 1.1), 0.65 * bleu * uMagie);\n" +
-            "    vec3 halo = texture2D(uEclat, vEcran, uBiais + 1.5).rgb * 0.45\n" +
-            "      + texture2D(uEclat, vEcran, uBiais + 3.0).rgb * 0.35\n" +
-            "      + texture2D(uEclat, vEcran, uBiais + 4.5).rgb * 0.3;\n" +
+            "    vec3 h1 = texture2D(uEclat, vEcran, uBiais + 1.5).rgb;\n" +
+            "    vec3 h2 = texture2D(uEclat, vEcran, uBiais + 3.0).rgb;\n" +
+            "    vec3 h3 = texture2D(uEclat, vEcran, uBiais + 4.5).rgb;\n" +
+            "    vec3 fond = texture2D(uEclat, vEcran, uBiais + 6.5).rgb;\n" +
+            "    vec3 halo = max(h1 * 0.45 + h2 * 0.35 + h3 * 0.3 - fond * 1.1, 0.0);\n" +
+            "    halo *= 1.0 - smoothstep(0.55, 0.9, dot(c, LUMA));\n" +
             "    c = 1.0 - (1.0 - clamp(c, 0.0, 1.0)) * (1.0 - clamp(halo * 0.55 * uMagie, 0.0, 1.0));\n" +
             "  }\n" +
             "  vec2 v = vUv - 0.5;\n" +
@@ -429,7 +433,8 @@ public final class FiltreVideo {
             "void main() {\n" +
             "  vec3 c = texture2D(uImage, vUv).rgb;\n" +
             "  float m = max(c.r, max(c.g, c.b));\n" +
-            "  gl_FragColor = vec4(c * smoothstep(0.62, 0.95, m), 1.0);\n" +
+            "  float s = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));\n" +
+            "  gl_FragColor = vec4(c * smoothstep(0.7, 0.97, m) * (0.35 + 0.65 * smoothstep(0.08, 0.3, s)), 1.0);\n" +
             "}\n";
 
     /** Le framebuffer 0 : la surface de l'écran elle-même. */
