@@ -8,28 +8,20 @@ from home, the Magic Packet to turn the PC on remotely, and the WoW addon.
 
 StreamTouch is an Android game-streaming app built on [Moonlight](https://moonlight-stream.org). Your PC runs the game and
 [Sunshine](https://github.com/LizardByte/Sunshine); your phone shows the picture and becomes the controller. It is designed to go
-with the WoW addon **Streaming Touch 3.0.1**, which adds the spell ring and on-screen helpers inside the game.
+with the WoW addon **Streaming Touch 3.0**, which adds the spell ring and on-screen helpers inside the game.
 
 ## Screenshots
 
 | | |
 | --- | --- |
-| ![Combat: unit frames, target debuffs with their time left](captures/01-combat-cible.jpg) | ![Combat: Mend Pet, the hawk under the pet frame with its timer](captures/02-combat-familier.jpg) |
-| Combat: unit frames, target debuffs with their time left | Combat: Mend Pet, the hawk under the pet frame with its timer |
-| ![Spell arc: a group opened (Traps)](captures/03-arc-groupe-pieges.jpg) | ![Small bar, opened from its handle](captures/04-petite-barre.jpg) |
-| Spell arc: a group opened (Traps) | Small bar, opened from its handle |
-| ![Sub-bar as an arc, the rest faded](captures/05-sous-barre-en-arc.jpg) | ![Round menu (game windows)](captures/06-menu-rond.jpg) |
-| Sub-bar as an arc, the rest faded | Round menu (game windows) |
-| ![Swiss PC keyboard with voice typing](captures/07-clavier-suisse.jpg) | ![The app's command wheel](captures/08-commandes-appli.jpg) |
-| Swiss PC keyboard with voice typing | The app's command wheel |
-| ![Settings: unit frames](captures/09-reglages-cadres.jpg) | ![Settings: minimap](captures/10-reglages-mini-carte.jpg) |
-| Settings: unit frames | Settings: minimap |
-| ![Settings: small bar](captures/11-reglages-barre.jpg) | ![Settings: spell arc](captures/12-reglages-sorts.jpg) |
-| Settings: small bar | Settings: spell arc |
-| ![Settings: commands, auto target](captures/13-reglages-commandes.jpg) | ![Settings: round menu](captures/14-reglages-menu-rond.jpg) |
-| Settings: commands, auto target | Settings: round menu |
-| ![Settings: chat](captures/15-reglages-chat.jpg) | ![App: on-screen buttons](captures/16-appli-boutons.jpg) |
-| Settings: chat | App: on-screen buttons |
+| ![Astrolabe round menu](captures/addon3-1-menu-astrolabe.jpg) | ![Spell arc and Misc bar](captures/addon3-2-arc-et-divers.jpg) |
+| Astrolabe round menu: every game window in one tap | Spell arc with second-spell medals, and the Misc bar open |
+| ![In combat](captures/addon3-3-combat-second-sort.jpg) | ![XP per hour](captures/addon3-4-menu-xp-heure.jpg) |
+| In combat: second spell on hold, out-of-range spells ringed in red | XP per hour and time to next level |
+| ![Unit frames and minimap](captures/addon3-5-cadres-familier.jpg) | ![Swiss PC keyboard with voice typing](captures/07-clavier-suisse.jpg) |
+| Blizzard frames with numbers and %, astrolabe minimap | Swiss PC keyboard with voice typing |
+| ![The app's command wheel](captures/08-commandes-appli.jpg) | ![App: on-screen buttons](captures/16-appli-boutons.jpg) |
+| The app's command wheel | App: on-screen buttons |
 | ![App: start mode and keyboard](captures/17-appli-clavier.jpg) | ![App: sticks and buttons size](captures/18-appli-joysticks.jpg) |
 | App: start mode and keyboard | App: sticks and buttons size |
 
@@ -41,8 +33,9 @@ with the WoW addon **Streaming Touch 3.0.1**, which adds the spell ring and on-s
 | Buttons | Esc, Map, Bags, Menu, Target (hold: nearest corpse), Use, Jump / Dive, Keyboard (hold: round menu), Professions, Talents, Layer 2. Each one can be moved, hidden and restyled (shape, color, icon). |
 | Look | Medieval gold-and-leather theme: bevelled gold frames, stitched leather, embossed golden RPG icons. |
 | Round menu | Controller / touch mode, buttons, move controls, settings, auto run, dive, Shift / Ctrl / Alt for the next press, guide, about. |
-| Picture filter | Round menu > Filter: Off, Cinema, Vivid, Sharp, applied live on the phone (the PC and the game are not touched). Removes the color bands of video compression in fog and sky. |
-| Super Resolution | Stream at 75 % of the screen ("Native 75% · Super Resolution" resolution) and the phone scales it back up with Snapdragon Game Super Resolution: lighter stream, sharp picture. See the [guide](GUIDE.md#9-a-better-picture-the-filter-and-super-resolution). |
+| Picture | Looks computed by the phone, live (the PC and the game are not touched). **Divine**: sharpening, local clarity, automatic exposure in dark scenes, soft glow around lights, rich colours. **Max AI**: the PC sends a half-size picture and a neural network (FSRCNNX) rebuilds it at full resolution. Also Cinema, Vivid, Sharp, Retro… and your own sliders. |
+| Super Resolution | A smaller stream is scaled back up with Snapdragon Game Super Resolution: lighter stream, sharp picture. See the [guide](GUIDE.md#9-a-better-picture-looks-max-ai-and-super-resolution). |
+| Camera and arc | Camera by drag, speed slider; two fingers = camera. Swipe left or right on the addon's spell arc to change page. Walk / run stays in sync with the game. Controls fade to 15 % after 4 s without touching. |
 | Modes | Touch mode or controller mode (only Esc and Keyboard on screen). Choose which one starts in Settings. |
 | Keyboard | Auto: the Swiss PC keyboard of the app when the phone is set to Switzerland, otherwise your phone keyboard in your own language. |
 | Languages | English, and French when the phone is in French. Adding a language = translating one text file (`app/src/main/res/values/st_textes.xml`). |
@@ -50,7 +43,7 @@ with the WoW addon **Streaming Touch 3.0.1**, which adds the spell ring and on-s
 ## What you need
 
 - A Windows PC with World of Warcraft and [Sunshine](https://github.com/LizardByte/Sunshine) (or NVIDIA GameStream).
-- The WoW addon **Streaming Touch 3.0.1** in `Interface/AddOns` (recommended).
+- The WoW addon **Streaming Touch 3.0** in `Interface/AddOns` (recommended).
 - An Android 8.0 or newer phone (64-bit ARM).
 
 ## Install
@@ -87,27 +80,25 @@ The addon (version 2.4 or newer) can export and import its settings as text: `/s
 character's Streaming Touch settings are replaced and the interface reloads. On another class, the arc layout is kept and the
 spells are the ones suggested for your class. These are also the addon's default settings for a new character.
 
-## WoW addon: Streaming Touch
+## WoW addon: Streaming Touch 3.0
 
 The addon is in [`addon/StreamingTouch`](addon/StreamingTouch) (MIT license, written from scratch, no other addon needed).
-It adds the spell arc around the camera joystick (pages that follow combat, a second layer and stances / forms), the round menu,
-the chat placement above the phone keyboard, account profiles and settings export / import.
-Since 2.6 / 2.7 it also has a **small bar** with sub-bars (line, arc or fan), its own **unit frames** (player, pet, target,
-target of target, party: three styles, buffs and debuffs in combat, timed summons, red border in combat), a themed
-**minimap** (round, square or rounded) and **auto target**: an offensive spell with no enemy targeted picks the nearest
-enemy in front of you and fires, in one press.
+It is also on [CurseForge](https://www.curseforge.com/wow/addons/streaming-touch).
 
-1. Download `StreamingTouch-2.7.1.zip` from the **Releases** page.
-2. Unzip it into `World of Warcraft/_forever_/Interface/AddOns` (or `_retail_`, `_classic_era_`…), so you get `AddOns/StreamingTouch`.
-3. Start the game. Settings: minimap button or `/stouch`.
+- **Spell arc** around the camera joystick: 8 buttons per page, pages that follow combat, stances and forms.
+- **A second spell on every button**, on a round medal at the top: tap the medal or hold the button. Ready-made pairs for every class.
+- **New spells and traps place themselves** on the arc when you learn them. Drag a spell from the spellbook onto a button, or onto a medal to make it the second spell.
+- Cooldowns grey the icon and flash when ready; out-of-range spells ringed in red. With the app, swipe left or right on the arc to change page.
+- **Traps**: one button opens them all in a curved fan. **Pet**: Attack and offensive pet spells auto target; health bar flashes under 40 %.
+- **Astrolabe round menu** with every game window, XP per hour and time to next level.
+- **Misc bar** for food, potions, bandages, aspects, tracking and pet commands.
+- **Minimap** frame styles (classic, astrolabe, watch, halo); addon icons show when your finger passes over the map.
+- **Blizzard unit frames** with numbers and %, level inside the frame, Elite / Rare / Boss mark.
+- **Touch bag and bank** with exactly Blizzard's clicks; movable Blizzard windows; maximum camera distance.
 
-**Putting a spell, a potion or a quest item on the arc:** open the spellbook (or a bag), pick up the spell (or the item) with
-your finger and drop it on a button of the arc: it takes that place. Out of combat, 12 buttons per page at most. You can also
-choose it in the arc editor (`/stouch`), tab **Macros, sacs** for the items of your bags. Items show how many are left and
-their cooldown.
-
-**Tooltips:** keep your finger on a button of the arc to see the game's tooltip (name, rank, cost, description); on the small
-golden badge, the spell cast when you hold the button.
+1. Download `StreamingTouch-3.0.0.zip` from the **Releases** page (release "Streaming Touch 3.0.0 (WoW addon)"), or install it with the CurseForge app.
+2. Unzip it into `World of Warcraft/_forever_/Interface/AddOns`, so you get `AddOns/StreamingTouch`.
+3. Start the game. Settings: minimap button or `/stouch`. What's new: [`addon/NOUVEAUTES-3.0.0.md`](addon/NOUVEAUTES-3.0.0.md).
 
 ## Build from source
 
@@ -146,12 +137,13 @@ jouer hors de chez toi, le Magic Packet pour allumer le PC à distance, et l'add
 
 **StreamTouch** permet de jouer à World of Warcraft sur un téléphone Android : le PC fait tourner le jeu et
 [Sunshine](https://github.com/LizardByte/Sunshine), le téléphone affiche l'image et devient la manette. L'appli est construite sur
-[Moonlight](https://moonlight-stream.org) et va avec l'addon WoW **Streaming Touch 3.0.1**.
+[Moonlight](https://moonlight-stream.org) et va avec l'addon WoW **Streaming Touch 3.0**.
 
 - **Commandes tactiles** : joystick de déplacement, joystick caméra, l'écran comme une souris, et des boutons que l'on place, cache et habille à son goût.
 - **Style or et cuir**, menu rond, guide intégré, mode tactile ou mode manette au choix.
-- **Filtre d'image** (menu rond > Filtre) : Aucun, Cinéma, Éclatant, Net, calculé par le téléphone, sans toucher au PC ni au jeu.
-- **Super Résolution** : stream à 75 % de l'écran, remis en grand et net par le téléphone (voir le [guide](GUIDE-FR.md#9-une-image-plus-belle--le-filtre-et-la-super-résolution)).
+- **Image** calculée par le téléphone, sans toucher au PC ni au jeu : ambiance **Divin** (netteté, clarté, exposition automatique, halo des lumières, couleurs riches) et mode **IA maximum** (réseau de neurones FSRCNNX qui reconstruit en pleine définition une image deux fois plus petite). Aussi Cinéma, Éclatant, Net, Rétro… et tes propres curseurs.
+- **Super Résolution** : un stream plus petit, remis en grand et net par le téléphone (voir le [guide](GUIDE-FR.md#9-une-image-plus-belle--ambiances-ia-maximum-et-super-résolution)).
+- **Caméra** au glisser avec curseur de vitesse, deux doigts = caméra ; glisse à gauche ou à droite sur l'arc de l'addon pour changer de page ; marche / course toujours synchro ; commandes qui s'effacent après 4 s sans toucher.
 - **Clavier** : le clavier suisse de l'appli en Suisse, sinon le clavier du téléphone dans ta langue.
 - **Langues** : français si le téléphone est en français, anglais sinon.
 
@@ -179,15 +171,12 @@ tant que tu ne l'importes pas toi-même.
 les réglages de Streaming Touch du personnage sont remplacés et l'interface se recharge. Sur une autre classe, la disposition de l'arc
 est gardée et les sorts sont ceux conseillés pour ta classe. Ce sont aussi les réglages de base de l'addon pour un nouveau personnage.
 
-**Addon WoW Streaming Touch :** il est dans [`addon/StreamingTouch`](addon/StreamingTouch) (licence MIT, écrit de zéro, aucun autre
-addon nécessaire). Télécharge `StreamingTouch-2.7.1.zip` dans **Releases** et dézippe-le dans
-`World of Warcraft/_forever_/Interface/AddOns` pour obtenir `AddOns/StreamingTouch`. Réglages : bouton de la mini-carte ou `/stouch`.
-Pour mettre un sort, une potion ou un objet de quête sur l'arc : ouvre le grimoire (ou un sac), prends-le avec le doigt et
-lâche-le sur un bouton de l'arc (hors combat). Depuis la 2.6 / 2.7 : une **petite barre** avec sous-barres (ligne, arc
-ou éventail), des **cadres des personnages** (joueur, familier, cible, cible de la cible, groupe : trois styles, effets en combat,
-invocations avec minuteur, liseré rouge en combat), une **mini-carte** à thèmes (ronde, carrée ou arrondie) et le **ciblage auto** :
-un sort offensif sans cible ennemie prend l'ennemi le plus proche devant toi et part, en un seul appui. Doigt posé sur un bouton : l'infobulle du jeu (nom, rang, description) ; sur le
-petit rond doré : le sort lancé au maintien.
+**Addon WoW Streaming Touch 3.0 :** il est dans [`addon/StreamingTouch`](addon/StreamingTouch) (licence MIT, écrit de zéro, aucun autre
+addon nécessaire) et sur [CurseForge](https://www.curseforge.com/wow/addons/streaming-touch). Télécharge `StreamingTouch-3.0.0.zip` dans **Releases**
+(version « Streaming Touch 3.0.0 (WoW addon) ») et dézippe-le dans `World of Warcraft/_forever_/Interface/AddOns`. Réglages : bouton de la mini-carte ou `/stouch`.
+Arc de sorts à 8 boutons avec un **second sort sur chaque médaille**, sorts et pièges posés tout seuls, glisser-déposer depuis le grimoire,
+**pièges en éventail**, familier avec ciblage auto, **menu rond astrolabe** avec l'XP par heure, barre **Divers**, **mini-carte** à styles,
+**cadres de Blizzard** avec chiffres et %, **sac et banque** tactiles, fenêtres déplaçables. Nouveautés : [`addon/NOUVEAUTES-3.0.0.md`](addon/NOUVEAUTES-3.0.0.md).
 
 Logiciel libre sous licence **GPL v3**, comme Moonlight. La couche tactile (joysticks, boutons, claviers, menu rond, réglages : les fichiers listés dans
 [`LICENSE-MIT-couche-tactile.txt`](LICENSE-MIT-couche-tactile.txt)) est aussi disponible sous **licence MIT**, pour que d'autres projets puissent la reprendre. Projet non officiel, sans lien avec Blizzard Entertainment.

@@ -88,7 +88,7 @@ Then: Tailscale on, StreamTouch, tap the PC.
 
 ## 6. In World of Warcraft: the Streaming Touch addon
 
-1. Download `StreamingTouch-2.7.1.zip` from **Releases**.
+1. Download `StreamingTouch-3.0.0.zip` from **Releases**.
 2. Unzip it into `World of Warcraft\_forever_\Interface\AddOns`: you should get `AddOns\StreamingTouch`.
 3. Start the game. The addon comes **already set up**: spell arc around the camera stick with the suggested spells of your
    class, round menu, chat above the phone keyboard. Settings: minimap button or `/stouch`.
@@ -121,7 +121,7 @@ The app does not know your spells: it sends clicks and keys, and the addon decid
 **Putting a spell, a potion or a quest item on the arc**
 1. Out of combat, open the **spellbook** (or a **bag** for a potion, food or a usable quest item).
 2. Pick up the spell (or the item) with your finger, as you would with the mouse.
-3. Drop it **on a button of the arc**: it takes that place on the page shown (12 buttons per page at most).
+3. Drop it **on a button of the arc**: it takes that place on the page shown (8 buttons per page at most).
 
 You can also choose it in the arc editor (`/stouch`): tap a button, then **Changer l'action**; the items of your bags are in the
 **Macros, sacs** tab. An item shows how many are left and its cooldown, and turns grey when you have none left.
@@ -147,26 +147,20 @@ You can also choose it in the arc editor (`/stouch`): tap a button, then **Chang
   stick. You can switch this off in `/stouch` > Commands.
 - **Keyboard**: while you type, the chat input line moves above the phone keyboard.
 
-## 9. A better picture: the Filter and Super Resolution
+## 9. A better picture: looks, Max AI and Super Resolution
 
 Everything happens **on the phone**: neither the PC nor the game is changed.
 
-**The Filter (moods)**: round menu > **Filter**. Each tap switches to the next mood, right away:
-- **Off**: the original picture.
-- **Cinema**: warmer and more contrasted, slightly darker corners.
-- **Vivid**: bright, lively colors.
-- **Sharp**: very sharp (details stand out), bright and colorful.
+**Looks**: in the app settings > **Look** (or round menu > **Filter**, which switches to the next one). They change right away:
+- **Divine** (recommended): sharpening, local clarity, automatic exposure that brightens dark scenes, soft glow around lanterns and spells, rich colours. Windows and text stay clean.
+- **Max AI**: the PC sends a half-size picture and a neural network (FSRCNNX) rebuilds it at full resolution, removing compression artifacts. Smoother on weak Wi-Fi or mobile data. Starts at the next connection; if the phone can't keep up, it switches to a lighter version by itself.
+- Also **Off**, **Sharp**, **Vivid**, **Cinema**, **Competitive**, **Filmic**, **Arcade**, **Retro CRT**, **Cartoon**, and **My look** (your sliders).
 
-Cinema, Vivid and Sharp also remove the **color bands** that video compression leaves in fog and sky.
-
-**Super Resolution**: your PC sends a smaller picture (lighter, ideal away from home with Tailscale), and the phone scales it
-back up with Snapdragon Super Resolution, without blur.
+**Super Resolution**: if you choose a resolution smaller than the screen, the phone scales it back up with Snapdragon Super Resolution, without blur.
 1. In StreamTouch, on the home screen: **gear** > **Video resolution**.
-2. Pick **"Native Full-Screen 75% · Super Resolution"** (or "Native 75%" if you want the picture to avoid the phone's
-   camera). The warning message is normal: press OK.
-3. Start the game. Round menu > **Filter**: the banner shows "Super Resolution: …" while it works.
+2. Pick **"Native Full-Screen 75% · Super Resolution"**. The warning message is normal: press OK.
 
-Super Resolution also works with the "Off" mood. It is not available in HDR.
+Tip: on home Wi-Fi, set a high **video bitrate** (60 to 100 Mb/s): it matters most for a fine picture. Looks and Max AI are not available in HDR.
 
 ## Common problems
 

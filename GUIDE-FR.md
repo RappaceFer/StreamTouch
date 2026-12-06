@@ -91,7 +91,7 @@ Ensuite : Tailscale activé, StreamTouch, touche le PC.
 
 ## 6. Dans World of Warcraft : l'addon Streaming Touch
 
-1. Télécharge `StreamingTouch-2.7.1.zip` dans **Releases**.
+1. Télécharge `StreamingTouch-3.0.0.zip` dans **Releases**.
 2. Dézippe-le dans `World of Warcraft\_forever_\Interface\AddOns` : tu dois obtenir `AddOns\StreamingTouch`.
 3. Lance le jeu. L'addon arrive **déjà réglé** : arc de sorts autour du joystick caméra, avec les sorts conseillés de ta classe,
    menu rond, chat placé au-dessus du clavier du téléphone. Réglages : bouton de la mini-carte ou `/stouch`.
@@ -124,7 +124,7 @@ L'appli ne connaît pas tes sorts : elle envoie des clics et des touches, et l'a
 **Mettre un sort, une potion ou un objet de quête sur l'arc**
 1. Hors combat, ouvre le **grimoire** (ou un **sac** pour une potion, de la nourriture, un objet de quête à utiliser).
 2. Prends le sort (ou l'objet) avec le doigt, comme on le prend à la souris.
-3. Lâche-le **sur un bouton de l'arc** : il se met à cette place, sur la page affichée (12 boutons par page au plus).
+3. Lâche-le **sur un bouton de l'arc** : il se met à cette place, sur la page affichée (8 boutons par page au plus ; sur une médaille, il devient le second sort ; page pleine : il remplace le bouton).
 
 Tu peux aussi le choisir dans l'éditeur de l'arc (`/stouch`) : touche un bouton, puis **Changer l'action** ; les objets de tes sacs
 sont dans l'onglet **Macros, sacs**. Un objet montre combien il en reste et sa recharge, et passe en gris quand tu n'en as plus.
@@ -151,26 +151,20 @@ sont dans l'onglet **Macros, sacs**. Un objet montre combien il en reste et sa r
   La caméra se tourne avec le joystick droit. Tu peux couper ce réglage dans `/stouch` > Commandes.
 - **Clavier** : quand tu écris, la ligne du chat monte au-dessus du clavier du téléphone.
 
-## 9. Une image plus belle : le Filtre et la Super Résolution
+## 9. Une image plus belle : ambiances, IA maximum et Super Résolution
 
 Tout se passe **sur le téléphone** : ni le PC ni le jeu ne sont modifiés.
 
-**Le Filtre (ambiances)** : menu rond > **Filtre**. Chaque appui passe à l'ambiance suivante, tout de suite :
-- **Aucun** : l'image d'origine.
-- **Cinéma** : plus chaud et plus contrasté, coins légèrement assombris.
-- **Éclatant** : couleurs vives et lumineuses.
-- **Net** : très net (les détails ressortent), lumineux et coloré.
+**Les ambiances** : dans les réglages de l'appli > **Ambiance** (ou menu rond > **Filtre**, qui passe à la suivante). Elles changent tout de suite :
+- **Divin** (conseillé) : netteté, clarté (le relief des détails), exposition automatique qui éclaircit les scènes sombres, halo doux autour des lanternes et des sorts, couleurs riches. Les fenêtres et les textes restent nets.
+- **IA maximum** : le PC envoie une image deux fois plus petite, un réseau de neurones (FSRCNNX) la reconstruit en pleine définition et efface les défauts de compression. Plus fluide en Wi-Fi faible ou en 4G/5G. Démarre à la connexion suivante ; si le téléphone ne suit pas, il passe tout seul à une version plus légère.
+- Aussi **Aucun**, **Net**, **Éclatant**, **Cinéma**, **Compétitif**, **Filmique**, **Arcade**, **Rétro CRT**, **Dessin animé**, et **Mon réglage** (tes curseurs).
 
-Cinéma, Éclatant et Net enlèvent aussi les **bandes de couleur** que la compression laisse dans le brouillard et le ciel.
-
-**La Super Résolution** : ton PC envoie une image plus petite (plus légère, idéale dehors avec Tailscale), et le téléphone la
-remet en grand avec la Super Résolution Snapdragon, sans flou.
+**La Super Résolution** : si tu choisis une résolution plus petite que l'écran, le téléphone la remet en grand avec la Super Résolution Snapdragon, sans flou.
 1. Dans StreamTouch, sur l'écran d'accueil : **roue dentée** > **Résolution vidéo**.
-2. Choisis **« Plein-écran natif 75 % · Super Résolution »** (ou « Natif 75 % » si tu veux que l'image évite la caméra du
-   téléphone). Le message d'avertissement est normal : appuie sur OK.
-3. Lance le jeu. Menu rond > **Filtre** : le bandeau affiche « Super Résolution : … » quand elle travaille.
+2. Choisis **« Plein-écran natif 75 % · Super Résolution »**. Le message d'avertissement est normal : appuie sur OK.
 
-La Super Résolution marche aussi avec l'ambiance « Aucun ». Elle n'est pas disponible en HDR.
+Conseil : en Wi-Fi à la maison, mets un **débit vidéo** élevé (60 à 100 Mb/s) : c'est ce qui compte le plus pour la finesse de l'image. Ni les ambiances ni l'IA ne sont disponibles en HDR.
 
 ## Problèmes fréquents
 
