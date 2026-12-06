@@ -1,14 +1,14 @@
 # StreamTouch
 
 **Play World of Warcraft on your Android phone, streamed from your PC, with touch controls made for it.**
-Made in Rappace · version 1.1.2 · [Français plus bas](#français)
+Made in Rappace · version 1.1.5 · [Français plus bas](#français)
 
 **New here? Read the [step-by-step guide](GUIDE.md)**: Sunshine on the PC, StreamTouch on the phone, Tailscale to play away
 from home, the Magic Packet to turn the PC on remotely, and the WoW addon.
 
 StreamTouch is an Android game-streaming app built on [Moonlight](https://moonlight-stream.org). Your PC runs the game and
 [Sunshine](https://github.com/LizardByte/Sunshine); your phone shows the picture and becomes the controller. It is designed to go
-with the WoW addon **Streaming Touch 2.7.1**, which adds the spell ring and on-screen helpers inside the game.
+with the WoW addon **Streaming Touch 3.0.1**, which adds the spell ring and on-screen helpers inside the game.
 
 ## Screenshots
 
@@ -50,12 +50,12 @@ with the WoW addon **Streaming Touch 2.7.1**, which adds the spell ring and on-s
 ## What you need
 
 - A Windows PC with World of Warcraft and [Sunshine](https://github.com/LizardByte/Sunshine) (or NVIDIA GameStream).
-- The WoW addon **Streaming Touch 2.7.1** in `Interface/AddOns` (recommended).
+- The WoW addon **Streaming Touch 3.0.1** in `Interface/AddOns` (recommended).
 - An Android 8.0 or newer phone (64-bit ARM).
 
 ## Install
 
-1. Download `StreamTouch-1.1.2.apk` from the **Releases** page and install it.
+1. Download `StreamTouch-1.1.5.apk` from the **Releases** page and install it.
 2. Open StreamTouch, add your PC and pair it with Sunshine, like any Moonlight client.
 3. Start a stream: the touch controls appear over the game. Open the round menu (Menu button, or hold Keyboard) for the guide and settings.
 
@@ -146,7 +146,7 @@ jouer hors de chez toi, le Magic Packet pour allumer le PC à distance, et l'add
 
 **StreamTouch** permet de jouer à World of Warcraft sur un téléphone Android : le PC fait tourner le jeu et
 [Sunshine](https://github.com/LizardByte/Sunshine), le téléphone affiche l'image et devient la manette. L'appli est construite sur
-[Moonlight](https://moonlight-stream.org) et va avec l'addon WoW **Streaming Touch 2.7.1**.
+[Moonlight](https://moonlight-stream.org) et va avec l'addon WoW **Streaming Touch 3.0.1**.
 
 - **Commandes tactiles** : joystick de déplacement, joystick caméra, l'écran comme une souris, et des boutons que l'on place, cache et habille à son goût.
 - **Style or et cuir**, menu rond, guide intégré, mode tactile ou mode manette au choix.
@@ -157,7 +157,7 @@ jouer hors de chez toi, le Magic Packet pour allumer le PC à distance, et l'add
 
 Captures d'écran : voir plus haut (dossier `captures/`).
 
-**Installer :** télécharge `StreamTouch-1.1.2.apk` dans **Releases**, installe-le, ajoute ton PC et associe-le à Sunshine,
+**Installer :** télécharge `StreamTouch-1.1.5.apk` dans **Releases**, installe-le, ajoute ton PC et associe-le à Sunshine,
 puis lance un stream. Le menu rond (bouton Menu, ou maintenir Clavier) donne le guide et les réglages.
 
 **Lancer WoW tout seul (écran des personnages, facultatif) :** dans Sunshine, ajoute une appli **WoW** avec la commande
