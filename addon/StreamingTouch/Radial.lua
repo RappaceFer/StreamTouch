@@ -1201,7 +1201,7 @@ function R.FitBadges()
     end
     for _, e in ipairs(list) do
         local f = e.b.holdFrame
-        if f and f:IsShown() and e.b.hold then
+        if f and f:IsShown() and (e.b.hold or e.b.ghostMedal) then
             local size = e.r * 2
             local want = size * .68
             -- 3.14 : tout en haut du bouton, collée au bord (elle dépasse un peu au-dessus).
@@ -2770,11 +2770,7 @@ function R.Layout()
         end
         -- 3.0.2 : un sort tenu au doigt : les places libres de la page affichée apparaissent (ronds vides).
         if R.ghosts and R.opts.fixed and p == shownPage then
-            if #pages[p].items < R.MAXITEMS then
-                while #list < R.MAXITEMS do list[#list + 1] = {a = "GHOST"} end
-            else
-                for _ = 1, 4 do list[#list + 1] = {a = "GHOST", extra = true} end
-            end
+            while #list < R.MAXITEMS and #pages[p].items < R.MAXITEMS do list[#list + 1] = {a = "GHOST"} end
         end
         visible[p] = list
     end
@@ -3004,6 +3000,33 @@ function R.Layout()
             -- 3.9 : le second sort n'est plus une médaille sur le bouton, mais un petit bouton à part,
             -- juste à l'extérieur de l'arc : on le touche directement (le maintien marche toujours).
             R.HoldBadge(b, hold, size)
+            b.ghostMedal = nil
+            local simpleItem = item.a == "SPELL" or item.a == "MACRO" or item.a == "TEXT" or item.a == "ITEM"
+            if not hold and R.ghosts and p == shownPage and simpleItem then
+                pcall(R.HoldBadge, b, {a = "SPELL", spell = 0, label = ""}, size)
+                local f = b.holdFrame
+                if f then
+                    f:Show()
+                    f.icon:SetTexture("Interface\\Buttons\\UI-EmptySlot-Disabled")
+                    f.icon:SetTexCoord(.15, .85, .15, .85)
+                    b.holdSpell, b.holdItem = nil, nil
+                    b.ghostMedal = true
+                    if not f.ghostAnim then
+                        local ag = f:CreateAnimationGroup()
+                        ag:SetLooping("BOUNCE")
+                        local al = ag:CreateAnimation("Alpha")
+                        al:SetFromAlpha(.45)
+                        al:SetToAlpha(1)
+                        al:SetDuration(.6)
+                        f.ghostAnim = ag
+                    end
+                    f.ghostAnim:Play()
+                end
+            elseif b.holdFrame and b.holdFrame.ghostAnim then
+                b.holdFrame.ghostAnim:Stop()
+                b.holdFrame:SetAlpha(1)
+                b.holdFrame.icon:SetTexCoord(.1, .9, .1, .9)
+            end
             b.hold = hold
             b.petSlot = petSlot
             b:SetAttribute("macrotext", text)
@@ -3023,7 +3046,7 @@ function R.Layout()
             -- 3.10 : le second sort partage le bouton (65 % / 35 %).
             -- 3.13 : boutons ronds ; le second sort est une médaille ronde posée sur le bord, la plus grande
             -- possible sans toucher les boutons voisins (calculé une fois tout l'arc posé).
-            if R.opts.fixed and hold and not R.fitPending then
+            if R.opts.fixed and (hold or b.ghostMedal) and not R.fitPending then
                 R.fitPending = true
                 C_Timer.After(0, function() R.fitPending = nil pcall(R.FitBadges) end)
             end
@@ -6781,7 +6804,7 @@ function G.Build()
     local th = addon.Theme()
     p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", unpack(th.title))
     p.title:SetPoint("TOPLEFT", 60, -11)
-    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.3", unpack(th.sub))
+    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.4", unpack(th.sub))
     p.subtitle:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
     local close = CreateFrame("Button", nil, head)
     close:SetSize(32, 32)
