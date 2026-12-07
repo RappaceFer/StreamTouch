@@ -2794,7 +2794,8 @@ function R.Layout()
         rings.from, rings.to = R.ArcEnds(r * ringScale, (itemSize / 2 + 3) * ringScale)
         rItem = r
         for p = 1, count do
-            rings[p] = R.ArcRows(#visible[p], r, rings.from, rings.to, itemSize, labelRoom)
+            rings[p] = R.ArcRows(R.opts.fixed and math.max(#visible[p], R.MAXITEMS) or #visible[p], r, rings.from,
+                rings.to, itemSize, labelRoom)
             local last = rings[p][#rings[p]]
             if last then rItem = math.max(rItem, last.r) end
         end
@@ -3008,7 +3009,7 @@ function R.Layout()
                 local f = b.holdFrame
                 if f then
                     f:Show()
-                    f.icon:SetTexture("Interface\\Buttons\\UI-EmptySlot-Disabled")
+                    f.icon:SetColorTexture(.05, .04, .03, .8)
                     f.icon:SetTexCoord(.15, .85, .15, .85)
                     b.holdSpell, b.holdItem = nil, nil
                     b.ghostMedal = true
@@ -3066,7 +3067,8 @@ function R.Layout()
             if item.a == "GHOST" then
                 if not b.ghostGlow then
                     local g = b:CreateTexture(nil, "OVERLAY")
-                    g:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+                    g:SetTexture(CIRCLE)
+                    g:SetVertexColor(1, .8, .35, .55)
                     g:SetBlendMode("ADD")
                     g:SetPoint("CENTER")
                     local ag = g:CreateAnimationGroup()
@@ -3077,10 +3079,10 @@ function R.Layout()
                     al:SetDuration(.6)
                     b.ghostGlow, b.ghostAnim = g, ag
                 end
-                b.ghostGlow:SetSize(size * 1.9, size * 1.9)
+                b.ghostGlow:SetSize(size * 1.12, size * 1.12)
                 b.ghostGlow:Show()
                 b.ghostAnim:Play()
-                if b.icon then b.icon:SetVertexColor(1, .9, .6) b.icon:SetAlpha(.9) end
+                if b.icon then b.icon:SetColorTexture(.05, .04, .03, .75) end
             elseif b.ghostGlow then
                 b.ghostGlow:Hide()
                 b.ghostAnim:Stop()
@@ -6829,7 +6831,7 @@ function G.Build()
     local th = addon.Theme()
     p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", unpack(th.title))
     p.title:SetPoint("TOPLEFT", 60, -11)
-    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.5", unpack(th.sub))
+    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.6", unpack(th.sub))
     p.subtitle:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
     local close = CreateFrame("Button", nil, head)
     close:SetSize(32, 32)
