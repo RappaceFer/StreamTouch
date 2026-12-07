@@ -386,6 +386,17 @@ function W:Build()
     local grid = CreateFrame("Frame", nil, f)
     grid:SetPoint("TOPLEFT", K.PAD, -110)
     self.grid = grid
+    if bank then
+        -- 3.0.2 : sous les cases, les emplacements de sacs de la banque (ceux du jeu, posés ici) et l'achat.
+        f.slotsTitle = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f.slotsTitle:SetText("Sacs de la banque")
+        f.slotsTitle:SetShadowOffset(1, -1)
+        f.slotsRow = CreateFrame("Frame", nil, f)
+        f.slotsRow:SetSize(10, 44)
+        f.buy = G.Pill(f, 260, 34, "Acheter un emplacement", function() K.BuySlot() end, "Interface\\Icons\\INV_Misc_Coin_01")
+        f.buyCost = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        f.buyCost:SetShadowOffset(1, -1)
+    end
     f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     f.empty:SetPoint("TOP", grid, "TOP", 0, -20)
 
@@ -463,7 +474,8 @@ function W:Layout()
     local gridW = cols * step - K.GAP
     self.grid:SetSize(gridW, rows * step)
     local width = math.max(gridW, f.tabsWidth or 0) + K.PAD * 2
-    f:SetSize(width, 110 + rows * step + K.PAD)
+    local extra = (self.kind == "bank") and K.BankSlots(self, rows * step) or 0
+    f:SetSize(width, 110 + rows * step + K.PAD + extra)
     f.empty:SetText(n == 0 and "Rien ici." or "")
     -- Toujours entière à l'écran ; chez le banquier, chacune tient dans une moitié.
     local maxW = K.bankOpen and .48 or .9
@@ -501,6 +513,80 @@ function W:Sort()
     local f = CC.SortBags or SortBags
     if self.kind == "bank" then f = CC.SortBankBags or SortBankBags end
     if f then pcall(f) else Say("ce jeu ne sait pas trier les sacs.") end
+end
+
+-- La banque : ses emplacements de sacs (les vrais boutons du jeu, déplacés dans notre fenêtre le temps de la
+-- banque) et le bouton d'achat d'un emplacement, qui disparaît quand tout est acheté. Rend la hauteur ajoutée.
+local function BankBagButtons()
+    local list = {}
+    for i = 1, (NUM_BANKBAGSLOTS or 6) do
+        local b = _G["BankFrameBag" .. i]
+            or (_G.BankSlotsFrame and _G.BankSlotsFrame["Bag" .. i])
+        if b then list[#list + 1] = b end
+    end
+    return list
+end
+function K.BankSlots(w, gridH)
+    local f = w.frame
+    if not f.slotsRow then return 0 end
+    local top = -110 - gridH - 10
+    f.slotsTitle:ClearAllPoints()
+    f.slotsTitle:SetPoint("TOPLEFT", K.PAD, top)
+    f.slotsRow:ClearAllPoints()
+    f.slotsRow:SetPoint("TOPLEFT", K.PAD, top - 20)
+    local buttons = BankBagButtons()
+    for i, b in ipairs(buttons) do
+        if not b.stHome then b.stHome = {b:GetParent(), {b:GetPoint(1)}} end
+        pcall(function()
+            b:SetParent(f.slotsRow)
+            b:ClearAllPoints()
+            b:SetPoint("LEFT", f.slotsRow, "LEFT", (i - 1) * 46, 0)
+            b:SetSize(40, 40)
+            b:SetFrameLevel(f:GetFrameLevel() + 5)
+            b:Show()
+        end)
+    end
+    local slots, full = 0, true
+    if GetNumBankSlots then
+        local ok, n, isFull = pcall(GetNumBankSlots)
+        if ok then slots, full = n or 0, isFull and true or false end
+    end
+    f.buy:ClearAllPoints()
+    f.buy:SetPoint("TOPLEFT", K.PAD + math.max(1, #buttons) * 46 + 12, top - 22)
+    f.buyCost:ClearAllPoints()
+    f.buyCost:SetPoint("LEFT", f.buy, "RIGHT", 10, 0)
+    if not full and GetBankSlotCost then
+        local ok, cost = pcall(GetBankSlotCost, slots)
+        f.buyCost:SetText(ok and cost and GetCoinTextureString and GetCoinTextureString(cost) or "")
+        f.buy:Show()
+        f.buyCost:Show()
+    else
+        f.buy:Hide()
+        f.buyCost:Hide()
+    end
+    return 72
+end
+-- Les boutons de sacs de la banque retournent dans la fenêtre du jeu quand la banque se ferme.
+function K.BankSlotsHome()
+    for _, b in ipairs(BankBagButtons()) do
+        if b.stHome then
+            pcall(function()
+                b:SetParent(b.stHome[1])
+                b:ClearAllPoints()
+                local pt = b.stHome[2]
+                if pt[1] then b:SetPoint(unpack(pt)) end
+            end)
+            b.stHome = nil
+        end
+    end
+end
+function K.BuySlot()
+    if InCombatLockdown() then return end
+    if StaticPopupDialogs and StaticPopupDialogs.CONFIRM_BUY_BANK_SLOT and StaticPopup_Show then
+        StaticPopup_Show("CONFIRM_BUY_BANK_SLOT")
+    elseif PurchaseSlot then
+        pcall(PurchaseSlot)
+    end
 end
 
 -- Les deux fenêtres.
@@ -634,6 +720,7 @@ for _, ev in ipairs({"PLAYER_LOGIN", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BAG_UP
     "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "PLAYERBANKBAGSLOTS_CHANGED"}) do
     pcall(K.events.RegisterEvent, K.events, ev)
 end
+pcall(K.events.RegisterEvent, K.events, "PLAYERBANKBAGSLOTS_CHANGED")
 local function Shown(w) return w.frame and w.frame:IsShown() end
 K.events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
@@ -662,6 +749,7 @@ K.events:SetScript("OnEvent", function(_, event)
         if Shown(bankWin) then bankWin:Layout() else bankWin.frame:Show() end
         if Shown(bags) then bags:Layout() else bags.frame:Show() end
     elseif event == "BANKFRAME_CLOSED" then
+        if not InCombatLockdown() then pcall(K.BankSlotsHome) end
         local was = K.bankOpen
         K.bankOpen = nil
         if _G.BankFrame then pcall(_G.BankFrame.SetAlpha, _G.BankFrame, 1) end

@@ -842,7 +842,9 @@ end
 function R.Resolve(item)
     local def = R.ACT[item.a]
     local label, icon, text, macro, run, spell, click = "?", nil, nil, nil, nil, nil, nil
-    if item.a == "MACRO" then
+    if item.a == "GHOST" then
+        return "", "Interface\\Buttons\\UI-EmptySlot-Disabled"
+    elseif item.a == "MACRO" then
         macro = item.macro
         label = item.macro or "Macro"
         local _, macroIcon = GetMacroInfo(item.macro or "")
@@ -2760,10 +2762,15 @@ function R.Layout()
     local count = math.min(#pages, R.MAXPAGES)
     if R.opts.hideUnknown then R.ScanKnown() end
     local visible = {}
+    local shownPage = R.ring and R.ring:GetAttribute("current") or 1
     for p = 1, count do
         local list = {}
         for _, item in ipairs(pages[p].items) do
             if #list < R.MAXITEMS and (not R.opts.hideUnknown or R.Known(item)) then list[#list + 1] = item end
+        end
+        -- 3.0.2 : un sort tenu au doigt : les places libres de la page affichée apparaissent (ronds vides).
+        if R.ghosts and R.opts.fixed and p == shownPage then
+            while #list < R.MAXITEMS and #pages[p].items < R.MAXITEMS do list[#list + 1] = {a = "GHOST"} end
         end
         visible[p] = list
     end
@@ -6725,7 +6732,7 @@ function G.Build()
     local th = addon.Theme()
     p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", unpack(th.title))
     p.title:SetPoint("TOPLEFT", 60, -11)
-    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.1", unpack(th.sub))
+    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.2", unpack(th.sub))
     p.subtitle:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
     local close = CreateFrame("Button", nil, head)
     close:SetSize(32, 32)
@@ -7599,6 +7606,12 @@ do
         for _, R in ipairs({addon.spells, addon.radial}) do
             if R and R.main then pcall(R.main.SetAttribute, R.main, "tenu", held) end
         end
+        -- Les places libres de l'arc apparaissent tant qu'un sort est tenu.
+        local S = addon.spells
+        if S and S.opts and S.opts.fixed and (S.ghosts or nil) ~= held then
+            S.ghosts = held
+            if S.Apply then pcall(S.Apply) end
+        end
     end)
 end
 
@@ -7773,4 +7786,49 @@ if G then
     end
     hooksecurefunc(G, "Refresh", function() pcall(Skin) end)
 end
+end
+
+-- 3.0.2 : le tri des réglages. L'arc est toujours autour du joystick et toujours affiché : ses anciens
+-- choix (au toucher, éventail, en rond, début/fin, flèches) et le partage en texte quittent le menu.
+do
+    local G = addon.settings
+    local function Compact(z, rules)
+        for _, list in ipairs({{z:GetChildren()}, {z:GetRegions()}}) do
+            for _, o in ipairs(list) do
+                if o.GetNumPoints and o:GetNumPoints() == 1 then
+                    local pt, rel, rp, x, y = o:GetPoint(1)
+                    if rel == z and pt == "TOPLEFT" and y then
+                        if not o.stY or math.abs(y - (o.stY + (o.stShift or 0))) > .5 then o.stY = y end
+                        local shift = 0
+                        for _, r in ipairs(rules) do if o.stY <= r[1] then shift = r[2] end end
+                        o.stShift = shift
+                        o:ClearAllPoints()
+                        o:SetPoint(pt, rel, rp, x, o.stY + shift)
+                    end
+                end
+            end
+        end
+    end
+    local function Tri()
+        local p = G and G.panel
+        if not p or not p.pages then return end
+        local z = p.pages[4]
+        if z then
+            for _, k in ipairs({"touch", "fixed", "mobile", "fan", "round", "note", "fromLabel", "toLabel", "arrows"}) do
+                if z[k] then z[k]:Hide() end
+            end
+            for _, s in ipairs({z.from, z.to}) do
+                if s then s:Hide() if s.minus then s.minus:Hide() end if s.plus then s.plus:Hide() end end
+            end
+            Compact(z, {{-120, 56}, {-278, 96}})
+        end
+        local a = p.pages[1]
+        if a then
+            for _, o in ipairs({a:GetChildren()}) do
+                local txt = o.text and o.text.GetText and o.text:GetText()
+                if txt and (txt:find("^Exporter") or txt:find("^Importer")) then o:Hide() end
+            end
+        end
+    end
+    if G and G.Refresh then hooksecurefunc(G, "Refresh", function() pcall(Tri) end) end
 end

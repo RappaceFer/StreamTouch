@@ -1850,7 +1850,7 @@ do
     local orbs
     local function Build()
         if orbs then return orbs end
-        local p = addon.plaques and addon.plaques.target
+        local p = addon.plaques and addon.plaques.player
         if not p then return end
         orbs = CreateFrame("Frame", nil, p)
         orbs.stOurs = true
@@ -1888,7 +1888,7 @@ do
     local function Wanted()
         local _, class = UnitClass("player")
         if class ~= "ROGUE" and class ~= "DRUID" then return false end
-        if not UnitExists("target") then return false end
+        if not UnitExists("target") or (UnitCanAttack and not UnitCanAttack("player", "target")) then return false end
         if class == "DRUID" then
             local ok, form = pcall(GetShapeshiftFormID)
             if ok and form ~= 1 then return false end -- félin seulement
