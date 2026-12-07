@@ -2770,7 +2770,11 @@ function R.Layout()
         end
         -- 3.0.2 : un sort tenu au doigt : les places libres de la page affichée apparaissent (ronds vides).
         if R.ghosts and R.opts.fixed and p == shownPage then
-            while #list < R.MAXITEMS and #pages[p].items < R.MAXITEMS do list[#list + 1] = {a = "GHOST"} end
+            if #pages[p].items < R.MAXITEMS then
+                while #list < R.MAXITEMS do list[#list + 1] = {a = "GHOST"} end
+            else
+                for _ = 1, 4 do list[#list + 1] = {a = "GHOST", extra = true} end
+            end
         end
         visible[p] = list
     end
@@ -3034,6 +3038,29 @@ function R.Layout()
                 b.trapIcon = nil
                 b.flySpells, b.flyIcon, b.petGroup = nil, nil, nil
                 if b.flyMark then b.flyMark:Hide() end
+            end
+            if item.a == "GHOST" then
+                if not b.ghostGlow then
+                    local g = b:CreateTexture(nil, "OVERLAY")
+                    g:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+                    g:SetBlendMode("ADD")
+                    g:SetPoint("CENTER")
+                    local ag = g:CreateAnimationGroup()
+                    ag:SetLooping("BOUNCE")
+                    local al = ag:CreateAnimation("Alpha")
+                    al:SetFromAlpha(.35)
+                    al:SetToAlpha(1)
+                    al:SetDuration(.6)
+                    b.ghostGlow, b.ghostAnim = g, ag
+                end
+                b.ghostGlow:SetSize(size * 1.9, size * 1.9)
+                b.ghostGlow:Show()
+                b.ghostAnim:Play()
+                if b.icon then b.icon:SetVertexColor(1, .9, .6) b.icon:SetAlpha(.9) end
+            elseif b.ghostGlow then
+                b.ghostGlow:Hide()
+                b.ghostAnim:Stop()
+                if b.icon then b.icon:SetVertexColor(1, 1, 1) b.icon:SetAlpha(1) end
             end
             b:Show()
         end
@@ -4030,6 +4057,28 @@ function R.DropHold(b)
     Say("second sort de « " .. (old.label or (old.a == "SPELL" and SpellName(old.spell)) or "?") .. " » : " .. (new.label or "?") .. ".")
 end
 function R.DropOn(b)
+    if b.item and b.item.a == "GHOST" and R.cfg and not InCombatLockdown() then
+        local pages = R.cfg.pages
+        local index = b.page
+        if not pages[index] or #pages[index].items >= R.MAXITEMS then
+            index = nil
+            for i = 1, math.min(#pages, R.MAXPAGES) do
+                if #pages[i].items < R.MAXITEMS then index = i break end
+            end
+            if not index and #pages < R.MAXPAGES then
+                pages[#pages + 1] = {name = "Suite", icon = "Interface\\Icons\\INV_Misc_Gem_Variety_01", color = "aucun", items = {}}
+                index = #pages
+            end
+        end
+        if not index then Say("toutes les pages de l'arc sont pleines.") return end
+        R.Drop(index)
+        if index ~= b.page and R.ring then
+            R.ring:SetAttribute("current", index)
+            R.Apply()
+            Say("page pleine : rangé page " .. index .. ".")
+        end
+        return
+    end
     local page = b.page and R.cfg and R.cfg.pages[b.page]
     if not page then return R.Drop(R.ring and R.ring:GetAttribute("current") or 1) end
     local at
@@ -6732,7 +6781,7 @@ function G.Build()
     local th = addon.Theme()
     p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", unpack(th.title))
     p.title:SetPoint("TOPLEFT", 60, -11)
-    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.2", unpack(th.sub))
+    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.3", unpack(th.sub))
     p.subtitle:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
     local close = CreateFrame("Button", nil, head)
     close:SetSize(32, 32)
