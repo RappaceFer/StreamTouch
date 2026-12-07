@@ -138,6 +138,7 @@ public final class FiltreVideo {
         }
         FiltreVideo f = new FiltreVideo(valeurs(c, a), largeur, hauteur);
         f.magie = magie(a);
+        f.appli = c.getApplicationContext();
         if (a == Ambiance.IA && agrandir) {
             f.reseauLourd = ReseauIA.lire(c, ReseauIA.LOURD);
             f.reseauLeger = ReseauIA.lire(c, ReseauIA.LEGER);
@@ -159,6 +160,7 @@ public final class FiltreVideo {
         if (a == Ambiance.AUCUN || largeur <= 0 || hauteur <= 0) return null;
         FiltreVideo f = new FiltreVideo(valeurs(c, a), largeur, hauteur);
         f.magie = magie(a);
+        f.appli = c.getApplicationContext();
         if (!f.lancer(null)) {
             f.arreter();
             return null;
@@ -468,6 +470,12 @@ public final class FiltreVideo {
     private volatile float magie;
     private int programmeMoy, aPosMoy, aTexMoy, uTexMatMoy, imageMoy, tamponMoy, uMagie, uMoy;
     private boolean moyPrete;
+    // 1.1.6 : mode frais. Toutes les 2 s on regarde la chaleur selon Android. Tiède : 60 images/s au plus à l'écran et
+    // halo / exposition mesurés une image sur deux. Chaud : en plus, sans halo ni clarté (couleurs gardées).
+    private Context appli;
+    private int chaleur = -1, image;
+    private long chaleurVue, dernierDessin;
+    public static volatile String etatChaleur;
     // 1.3.3 : le halo des lumières vives.
     private int programmeEclat, aPosEclat, aTexEclat, uTexMatEclat, imageEclat, tamponEclat, uEclat, uBiais;
     private boolean eclatPret;
@@ -647,6 +655,19 @@ public final class FiltreVideo {
             int n = enAttente.getAndSet(0);
             for (int i = 0; i < Math.max(1, n); i++) texture.updateTexImage();
             if (reseau != null) surveillerIA(n);
+            long maintenant = System.nanoTime();
+            if (appli != null && maintenant - chaleurVue > 2_000_000_000L) {
+                chaleurVue = maintenant;
+                int t = Appareil.thermique(appli);
+                float deg = Appareil.temperature(appli);
+                if (!Float.isNaN(deg)) t = Math.max(t, deg >= 43f ? 3 : deg >= 39f ? 2 : t);
+                chaleur = t;
+                etatChaleur = t >= 3 ? "frais fort" : t >= 2 ? "frais" : null;
+            }
+            // Tiède ou plus : on n'affiche pas plus de 60 images par seconde (le décodeur suit, l'écran souffle).
+            if (chaleur >= 2 && maintenant - dernierDessin < 15_500_000L) return;
+            dernierDessin = maintenant;
+            image++;
             texture.getTransformMatrix(matrice);
             int[] taille = new int[2];
             EGL14.eglQuerySurface(affichage, fenetre, EGL14.EGL_WIDTH, taille, 0);
@@ -658,9 +679,10 @@ public final class FiltreVideo {
             String etat = sr ? (ia ? "IA " + reseau.nom + " · " : "") + largeur + "×" + hauteur + " → " + ecranL + "×" + ecranH : null;
             if (etat == null ? etatSR != null : !etat.equals(etatSR)) etatSR = etat;
 
-            float m = moyPrete ? magie : 0f;
-            if (m > 0f) mesurerMoy();
-            if (m > 0f && eclatPret) mesurerEclat();
+            float m = moyPrete && chaleur < 3 ? magie : 0f;
+            boolean mesure = chaleur < 2 || (image & 1) == 0;
+            if (m > 0f && mesure) mesurerMoy();
+            if (m > 0f && eclatPret && mesure) mesurerEclat();
             // Passe 1 : couleurs, anti-bandes, netteté. Vers l'image intermédiaire si on agrandit ensuite.
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, sr ? tampon : ECRAN);
             GLES20.glViewport(0, 0, sr ? largeur : ecranL, sr ? hauteur : ecranH);
