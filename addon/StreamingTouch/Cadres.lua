@@ -1522,6 +1522,7 @@ do
         end
     end
     local plates = {}
+    addon.plaques = plates
     local function Plate(key, top, bottom)
         local hp, mp = _G[top], _G[bottom]
         if not hp or not mp then return end
@@ -1722,6 +1723,7 @@ do
                 pcall(Level, key, frame)
             end
         end
+        pcall(addon.PlacerJcJ)
         -- La photo du joueur dans les versions récentes du cadre.
         if PlayerFrame and PlayerFrame.portrait then Zero(PlayerFrame.portrait) end
         if TargetFrame and TargetFrame.portrait then Zero(TargetFrame.portrait) end
@@ -1797,4 +1799,127 @@ do
     ev:RegisterUnitEvent("UNIT_MAXHEALTH", "pet")
     ev:SetScript("OnEvent", function() pcall(Update) end)
     C_Timer.NewTicker(.5, function() pcall(Update) end)
+end
+
+-- 3.0.1 : l'icône JcJ (drapeau Alliance / Horde, JcJ libre) passe au-dessus du cadre, au milieu,
+-- au lieu de couvrir les barres. Et les points de combo (voleur, druide en félin) : 5 perles dorées sous le cadre
+-- de la cible, qui se remplissent même en combat (une barre par perle : le jeu la remplit sans rien comparer).
+do
+    local PVP = {player = {"PlayerPVPIcon"}, target = {"TargetFrameTextureFramePVPIcon", "TargetFramePVPIcon"},
+        focus = {"FocusFrameTextureFramePVPIcon"}}
+    for i = 1, 4 do PVP["party" .. i] = {"PartyMemberFrame" .. i .. "PVPIcon"} end
+    local FRAMES = {player = "PlayerFrame", target = "TargetFrame", focus = "FocusFrame"}
+    for i = 1, 4 do FRAMES["party" .. i] = "PartyMemberFrame" .. i end
+    local function IsPvp(tex)
+        local ok, path = pcall(tex.GetTexture, tex)
+        if not ok or path == nil then return false end
+        if issecretvalue and issecretvalue(path) then return false end
+        return type(path) == "string" and path:upper():find("PVP") ~= nil
+    end
+    local function Find(frame, depth, out)
+        if not frame or depth > 5 then return out end
+        for _, r in ipairs({frame:GetRegions()}) do
+            if r.GetObjectType and r:GetObjectType() == "Texture" and IsPvp(r) then out[#out + 1] = r end
+        end
+        for _, c in ipairs({frame:GetChildren()}) do
+            if not c.stOurs then Find(c, depth + 1, out) end
+        end
+        return out
+    end
+    function addon.PlacerJcJ()
+        local plates = addon.plaques or {}
+        for key, names in pairs(PVP) do
+            local p = plates[key]
+            if p then
+                local list = {}
+                for _, n in ipairs(names) do if _G[n] then list[#list + 1] = _G[n] end end
+                if #list == 0 and _G[FRAMES[key]] then Find(_G[FRAMES[key]], 0, list) end
+                for _, icon in ipairs(list) do
+                    pcall(function()
+                        icon:ClearAllPoints()
+                        icon:SetPoint("BOTTOM", p, "TOP", 0, -6)
+                        if icon.SetDrawLayer then icon:SetDrawLayer("OVERLAY", 7) end
+                    end)
+                end
+            end
+        end
+    end
+
+    -- Points de combo.
+    local COMBO = Enum and Enum.PowerType and Enum.PowerType.ComboPoints or 4
+    local orbs
+    local function Build()
+        if orbs then return orbs end
+        local p = addon.plaques and addon.plaques.target
+        if not p then return end
+        orbs = CreateFrame("Frame", nil, p)
+        orbs.stOurs = true
+        orbs:SetSize(5 * 18 + 4 * 5, 18)
+        orbs:SetPoint("TOP", p, "BOTTOM", 0, -4)
+        orbs.list = {}
+        local CIRCLE = addon.CIRCLE or "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+        for i = 1, 5 do
+            local o = CreateFrame("StatusBar", nil, orbs)
+            o:SetSize(18, 18)
+            o:SetPoint("LEFT", (i - 1) * 23, 0)
+            o:SetMinMaxValues(i - 1, i)
+            o:SetStatusBarTexture(CIRCLE)
+            o:SetStatusBarColor(1, .78, .25, 1)
+            o:SetOrientation("HORIZONTAL")
+            local bg = o:CreateTexture(nil, "BACKGROUND")
+            bg:SetTexture(CIRCLE)
+            bg:SetPoint("TOPLEFT", -2, 2)
+            bg:SetPoint("BOTTOMRIGHT", 2, -2)
+            bg:SetVertexColor(.05, .04, .02, .85)
+            local rim = o:CreateTexture(nil, "BACKGROUND", nil, -1)
+            rim:SetTexture(CIRCLE)
+            rim:SetPoint("TOPLEFT", -3, 3)
+            rim:SetPoint("BOTTOMRIGHT", 3, -3)
+            rim:SetVertexColor(.85, .7, .4, .7)
+            local shine = o:CreateTexture(nil, "OVERLAY")
+            shine:SetTexture(CIRCLE)
+            shine:SetSize(7, 7)
+            shine:SetPoint("TOPLEFT", 3, -3)
+            shine:SetVertexColor(1, 1, .9, .55)
+            orbs.list[i] = o
+        end
+        return orbs
+    end
+    local function Wanted()
+        local _, class = UnitClass("player")
+        if class ~= "ROGUE" and class ~= "DRUID" then return false end
+        if not UnitExists("target") then return false end
+        if class == "DRUID" then
+            local ok, form = pcall(GetShapeshiftFormID)
+            if ok and form ~= 1 then return false end -- félin seulement
+        end
+        return true
+    end
+    local function Update()
+        local o = Build()
+        if not o then return end
+        if not Wanted() then o:Hide() return end
+        local points
+        if GetComboPoints then
+            local ok, v = pcall(GetComboPoints, "player", "target")
+            if ok then points = v end
+        end
+        if points == nil and UnitPower then
+            local ok, v = pcall(UnitPower, "player", COMBO)
+            if ok then points = v end
+        end
+        if points == nil then o:Hide() return end
+        for _, bar in ipairs(o.list) do pcall(bar.SetValue, bar, points) end
+        o:Show()
+        -- Les points du jeu (petits ronds près de l'ancien portrait) : cachés, les nôtres les remplacent.
+        if ComboFrame then pcall(ComboFrame.SetAlpha, ComboFrame, 0) end
+    end
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({"PLAYER_LOGIN", "PLAYER_TARGET_CHANGED", "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT",
+        "PLAYER_COMBO_POINTS", "UPDATE_SHAPESHIFT_FORM", "UNIT_COMBO_POINTS"}) do pcall(ev.RegisterEvent, ev, e) end
+    ev:SetScript("OnEvent", function(_, e, unit)
+        if (e == "UNIT_POWER_UPDATE" or e == "UNIT_POWER_FREQUENT") and unit ~= "player" then return end
+        pcall(Update)
+        if e == "PLAYER_TARGET_CHANGED" then C_Timer.After(.35, function() pcall(Update) pcall(addon.PlacerJcJ) end) end
+    end)
 end

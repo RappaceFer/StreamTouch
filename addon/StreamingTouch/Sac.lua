@@ -1,15 +1,14 @@
--- Streaming Touch (licence MIT, voir LICENSE.txt).
--- Sac tactile (3.1) : tous les sacs dans une seule grande fenêtre faite pour le doigt.
+-- Sac tactile : tous les sacs dans une grande fenêtre faite pour le doigt.
 --   Grandes cases, bord à la couleur de la qualité, onglets (Tout, Équipement, Consommables, Quête,
 --   Métiers, Camelote), place libre et or en haut, boutons « Trier » et « Vendre le gris » (chez un marchand).
---   Toucher une case : utiliser, équiper, ou vendre chez le marchand (comme un clic droit sur le sac du jeu).
---   Glisser une case : déplacer l'objet, le poser sur l'arc ou la barre, le jeter.
--- Il remplace les sacs du jeu hors combat (touche B, menu rond « Sacs », marchand, banque).
+--   Chaque case est une vraie case de sac du jeu : les clics sont exactement ceux de Blizzard.
+-- 3.0.1 : la banque a sa propre fenêtre, à gauche du sac (les deux ouverts côte à côte chez le banquier), et
+--   les deux fenêtres sont en verre fumé : fond sombre très transparent, on voit le jeu derrière.
 -- En combat, les sacs du jeu s'ouvrent comme d'habitude (un addon ne peut pas ouvrir sa fenêtre sécurisée).
 local _, addon = ...
 if not addon or not addon.enabled then return end
 
-local K = {buttons = {}, filter = "all", SIZE = 50, GAP = 7, COLS = 10, PAD = 16, mode = "bags"}
+local K = {SIZE = 50, GAP = 7, COLS = 10, PAD = 16}
 addon.sac = K
 
 local WHITE, CIRCLE = "Interface\\Buttons\\WHITE8X8", (addon.CIRCLE or "Interface\\CharacterFrame\\TempPortraitAlphaMask")
@@ -52,14 +51,13 @@ local function Bags()
     for bag = 0, last do list[#list + 1] = bag end
     return list
 end
--- 3.24 : la banque. La grande case de la banque (-1), puis ses sacs (juste après ceux qu'on porte).
+-- La banque : sa grande case (-1), puis ses sacs (juste après ceux qu'on porte).
 local function BankBags()
     local list = {BANK_CONTAINER or -1}
     local first = (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) + 1
     for bag = first, first + (NUM_BANKBAGSLOTS or 6) - 1 do list[#list + 1] = bag end
     return list
 end
-local function ShownBags() return K.mode == "bank" and BankBags() or Bags() end
 -- Famille d'un objet, pour les onglets.
 local function Family(itemID, quality)
     if quality == 0 then return "junk" end
@@ -120,8 +118,14 @@ local function RoundBox(parent, layer, sub, radius, inset)
     end
     return box
 end
+local function TC(key) return addon.TC(key) end
 
--- ===== Une case ===================================================================================
+-- Verre fumé : les couleurs des deux fenêtres.
+local GLASS = {
+    shadow = {0, 0, 0, .25}, edge = {.92, .78, .5, .42}, back = {.015, .02, .035, .46}, head = {.05, .06, .1, .38},
+    cell = {.12, .13, .19, .30}, cellIn = {.02, .025, .04, .42}, emptyEdge = {.75, .7, .6, .22},
+}
+
 local function QualityColor(q)
     if q and q >= 2 then
         if C_Item and C_Item.GetItemQualityColor then
@@ -133,33 +137,38 @@ local function QualityColor(q)
     end
 end
 
--- 3.20 : chaque case est une vraie case de sac du jeu (le modèle de Blizzard), rangée sous un cadre
--- qui porte le numéro du sac. Les clics sont donc EXACTEMENT ceux des sacs du jeu : clic = prendre /
--- poser, clic droit = utiliser / équiper / vendre chez le marchand, Maj-clic = lien, glisser = déplacer.
--- Seul l'habillage est le nôtre.
-function K.BagParent(bag)
-    K.parents = K.parents or {}
-    local p = K.parents[bag]
+-- ===== Une fenêtre (le sac, ou la banque) =========================================================
+local W = {}
+W.__index = W
+local function NewWindow(kind)
+    local w = setmetatable({kind = kind, buttons = {}, parents = {}, filter = "all"}, W)
+    w.prefix = kind == "bank" and "StreamingTouchBanque" or "StreamingTouchSac"
+    return w
+end
+function W:Bags() return self.kind == "bank" and BankBags() or Bags() end
+
+-- Chaque case est une vraie case de sac du jeu (le modèle de Blizzard), rangée sous un cadre qui porte le
+-- numéro du sac : clic = prendre / poser, clic droit = utiliser / équiper / vendre / ranger à la banque.
+function W:BagParent(bag)
+    local p = self.parents[bag]
     if not p then
-        p = CreateFrame("Frame", nil, K.grid)
+        p = CreateFrame("Frame", nil, self.grid)
         p:SetID(bag)
-        p:SetAllPoints(K.grid)
-        -- Ce que le modèle du jeu demande parfois à son sac.
+        p:SetAllPoints(self.grid)
         p.IsCombinedBagContainer = function() return false end
-        p.GetBagID = function(self) return self:GetID() end
-        K.parents[bag] = p
+        p.GetBagID = function(s) return s:GetID() end
+        self.parents[bag] = p
     end
     return p
 end
 local BLIZZ_ART = {"IconBorder", "IconOverlay", "IconOverlay2", "NewItemTexture", "BattlepayItemTexture", "flash",
     "JunkIcon", "UpgradeIcon", "Count", "searchOverlay", "ExtendedSlot", "ItemContextOverlay", "BagIndicator",
     "IconQuestTexture", "Stock", "Cooldown"}
-local function BlizzButton(n)
-    local name = "StreamingTouchSacCase" .. n
-    local parent = K.BagParent(0)
-    local template = "ContainerFrameItemButtonTemplate"
+function W:BlizzButton(n)
+    local name = self.prefix .. "Case" .. n
+    local parent = self:BagParent(self.kind == "bank" and (BANK_CONTAINER or -1) or 0)
     for _, kind in ipairs({"ItemButton", "Button"}) do
-        local ok, b = pcall(CreateFrame, kind, name, parent, template)
+        local ok, b = pcall(CreateFrame, kind, name, parent, "ContainerFrameItemButtonTemplate")
         if ok and b then
             for _, key in ipairs(BLIZZ_ART) do
                 local r = b[key] or _G[name .. key]
@@ -172,11 +181,11 @@ local function BlizzButton(n)
             local count = _G[name .. "Count"]
             if count then count:SetAlpha(0) end
             b.stBlizz = true
-            b:HookScript("OnEnter", function(self)
-                if self.bag ~= (BANK_CONTAINER or -1) or not BankButtonIDToInvSlotID then return end
-                local ok, inv = pcall(BankButtonIDToInvSlotID, self.slot)
-                if not ok or not inv then return end
-                GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            b:HookScript("OnEnter", function(s)
+                if s.bag ~= (BANK_CONTAINER or -1) or not BankButtonIDToInvSlotID then return end
+                local ok2, inv = pcall(BankButtonIDToInvSlotID, s.slot)
+                if not ok2 or not inv then return end
+                GameTooltip:SetOwner(s, "ANCHOR_LEFT")
                 pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", inv)
                 GameTooltip:Show()
             end)
@@ -184,26 +193,26 @@ local function BlizzButton(n)
         end
     end
 end
-function K.NewButton(n)
-    local b = BlizzButton(n)
+function W:NewButton(n)
+    local b = self:BlizzButton(n)
     if not b then
-        b = CreateFrame("Button", "StreamingTouchSacCase" .. n, K.grid, "SecureActionButtonTemplate")
+        b = CreateFrame("Button", self.prefix .. "Case" .. n, self.grid, "SecureActionButtonTemplate")
         b:RegisterForClicks("AnyUp")
         b:RegisterForDrag("LeftButton")
         b:SetAttribute("type2", "item")
-        b:SetScript("OnEnter", function(self) K.Tip(self) end)
+        b:SetScript("OnEnter", function(s) K.Tip(s) end)
         b:SetScript("OnLeave", function() GameTooltip:Hide() if ShoppingTooltip1 then ShoppingTooltip1:Hide() end end)
-        b:SetScript("OnDragStart", function(self) K.Pickup(self) end)
-        b:SetScript("OnReceiveDrag", function(self) K.Pickup(self) end)
-        b:HookScript("OnClick", function(self, button) if button == "LeftButton" then K.Pickup(self) end end)
+        b:SetScript("OnDragStart", function(s) K.Pickup(s) end)
+        b:SetScript("OnReceiveDrag", function(s) K.Pickup(s) end)
+        b:HookScript("OnClick", function(s, button) if button == "LeftButton" then K.Pickup(s) end end)
     end
     b:SetSize(K.SIZE, K.SIZE)
     b.back = RoundBox(b, "BACKGROUND", 0, 9, 0)
-    b.back:SetColor(.12, .13, .19, .95)
+    b.back:SetColor(unpack(GLASS.cell))
     b.edge = RoundBox(b, "BACKGROUND", 1, 9, 0)
     b.edge:SetColor(0, 0, 0, 0)
     b.inner = RoundBox(b, "BACKGROUND", 2, 7.5, 2)
-    b.inner:SetColor(.06, .065, .1, 1)
+    b.inner:SetColor(unpack(GLASS.cellIn))
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetPoint("TOPLEFT", 3, -3)
     b.icon:SetPoint("BOTTOMRIGHT", -3, 3)
@@ -226,9 +235,9 @@ function K.NewButton(n)
     b.hl:SetTexture(WHITE)
     b.hl:SetVertexColor(1, .9, .6, .14)
     b.hl:SetAllPoints(b.icon)
-    b:HookScript("OnMouseDown", function(self) self.icon:SetVertexColor(.6, .6, .6) end)
-    b:HookScript("OnMouseUp", function(self) K.Tint(self) end)
-    K.buttons[n] = b
+    b:HookScript("OnMouseDown", function(s) s.icon:SetVertexColor(.6, .6, .6) end)
+    b:HookScript("OnMouseUp", function(s) K.Tint(s) end)
+    self.buttons[n] = b
     return b
 end
 
@@ -237,20 +246,16 @@ function K.Pickup(b)
     local f = CC.PickupContainerItem or PickupContainerItem
     if f then pcall(f, b.bag, b.slot) end
 end
-
 function K.Tip(b)
     if not b.bag or not b.itemID then return end
     GameTooltip:SetOwner(b, "ANCHOR_LEFT")
     pcall(GameTooltip.SetBagItem, GameTooltip, b.bag, b.slot)
     GameTooltip:Show()
-    -- Équipement : comparaison avec ce qu'on porte, sans avoir à tenir Maj.
     if b.family == "gear" and GameTooltip_ShowCompareItem then pcall(GameTooltip_ShowCompareItem, GameTooltip) end
 end
-
 function K.Tint(b)
     if b.locked then b.icon:SetVertexColor(.45, .45, .45) else b.icon:SetVertexColor(1, 1, 1) end
 end
-
 -- Remplit une case avec ce qu'il y a dedans (marche aussi en combat : seulement l'image).
 function K.Paint(b)
     local icon, count, quality, itemID, _, locked, noValue = Info(b.bag, b.slot)
@@ -262,11 +267,13 @@ function K.Paint(b)
         b:SetAlpha(1)
     else
         b.icon:Hide()
-        b:SetAlpha(.55)
+        b:SetAlpha(.7)
     end
     b.count:SetText((count and count > 1) and count or "")
     local r, g, bl = QualityColor(quality)
-    if r then b.edge:SetColor(r, g, bl, .95) else b.edge:SetColor(.35, .33, .3, .35) end
+    if r then b.edge:SetColor(r, g, bl, .95)
+    elseif icon then b.edge:SetColor(.35, .33, .3, .45)
+    else b.edge:SetColor(unpack(GLASS.emptyEdge)) end
     b.junk:SetShown(quality == 0 and not noValue and itemID ~= nil)
     K.Tint(b)
     if itemID then
@@ -278,26 +285,21 @@ function K.Paint(b)
     end
 end
 
--- ===== La fenêtre =================================================================================
-local function TC(key) return addon.TC(key) end
-
-function K.Build()
-    if K.frame or InCombatLockdown() then return end
+function W:Build()
+    if self.frame or InCombatLockdown() then return end
     local G = addon.settings
-    local f = CreateFrame("Frame", "StreamingTouchSac", UIParent, "SecureHandlerShowHideTemplate")
-    K.frame = f
+    local bank = self.kind == "bank"
+    local f = CreateFrame("Frame", self.prefix, UIParent, "SecureHandlerShowHideTemplate")
+    self.frame = f
     f:SetFrameStrata("HIGH")
     f:SetToplevel(true)
     f:EnableMouse(true)
     f:SetMovable(true)
     f:SetClampedToScreen(true)
     f:Hide()
-    f.shadow = RoundBox(f, "BACKGROUND", -8, 26, -6)
-    f.shadow:SetColor(0, 0, 0, .45)
-    f.edge = RoundBox(f, "BACKGROUND", -7, 22, 0)
-    f.edge:SetColor(TC("panelEdge"))
-    f.back = RoundBox(f, "BACKGROUND", -6, 20.5, 1.5)
-    f.back:SetColor(TC("panel"))
+    RoundBox(f, "BACKGROUND", -8, 26, -6):SetColor(unpack(GLASS.shadow))
+    RoundBox(f, "BACKGROUND", -7, 22, 0):SetColor(unpack(GLASS.edge))
+    RoundBox(f, "BACKGROUND", -6, 20.5, 1.5):SetColor(unpack(GLASS.back))
 
     -- Bandeau : titre, place libre, or. On le glisse pour déplacer la fenêtre.
     local head = CreateFrame("Frame", nil, f)
@@ -306,16 +308,18 @@ function K.Build()
     head:SetHeight(50)
     head:EnableMouse(true)
     head:RegisterForDrag("LeftButton")
+    local win = self
     head:SetScript("OnDragStart", function() if not InCombatLockdown() then f:StartMoving() end end)
     head:SetScript("OnDragStop", function()
         f:StopMovingOrSizing()
         f:SetUserPlaced(false)
         local x, y = f:GetCenter()
-        if x then DB().sacPos = {x = x, y = y} end
+        if x then DB()[bank and "banquePos" or "sacPos"] = {x = x, y = y} end
+        win.moved = true
     end)
-    RoundBox(head, "BACKGROUND", 0, 16, 0):SetColor(TC("head"))
+    RoundBox(head, "BACKGROUND", 0, 16, 0):SetColor(unpack(GLASS.head))
     local logo = head:CreateTexture(nil, "ARTWORK")
-    logo:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
+    logo:SetTexture(bank and "Interface\\Icons\\INV_Misc_Bag_10_Blue" or "Interface\\Icons\\INV_Misc_Bag_08")
     logo:SetSize(36, 36)
     logo:SetPoint("LEFT", 8, 0)
     if head.CreateMaskTexture then
@@ -326,53 +330,52 @@ function K.Build()
     end
     local th = addon.Theme()
     f.title = head:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    f.title:SetText("Sacs")
+    f.title:SetText(bank and "Banque" or "Sacs")
     f.title:SetTextColor(unpack(th.title))
+    f.title:SetShadowOffset(1, -1)
     f.title:SetPoint("TOPLEFT", 52, -8)
     f.free = head:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.free:SetTextColor(unpack(th.sub))
+    f.free:SetShadowOffset(1, -1)
     f.free:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -3)
     f.money = head:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.money:SetShadowOffset(1, -1)
     f.money:SetPoint("RIGHT", -150, 0)
+    f.money:SetShown(not bank)
 
     -- Croix : sécurisée, elle ferme aussi en combat. Échap aussi.
-    local close = CreateFrame("Button", "StreamingTouchSacFermer", head, "SecureHandlerClickTemplate")
+    local close = CreateFrame("Button", self.prefix .. "Fermer", head, "SecureHandlerClickTemplate")
     close:SetSize(32, 32)
     close:SetPoint("RIGHT", -8, 0)
     close:RegisterForClicks("AnyUp")
     close:SetFrameRef("sac", f)
     close:SetAttribute("_onclick", [=[ self:GetFrameRef("sac"):Hide() ]=])
-    close.edge = RoundBox(close, "BACKGROUND", 1, 16, 0)
-    close.edge:SetColor(TC("panelEdge"))
-    close.fill = RoundBox(close, "BACKGROUND", 2, 14.5, 1.5)
-    close.fill:SetColor(.38, .07, .07, .95)
+    RoundBox(close, "BACKGROUND", 1, 16, 0):SetColor(unpack(GLASS.edge))
+    RoundBox(close, "BACKGROUND", 2, 14.5, 1.5):SetColor(.38, .07, .07, .85)
     close.x = close:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     close.x:SetText("X")
     close.x:SetTextColor(1, .9, .8)
     close.x:SetPoint("CENTER", 0, 1)
-    f:SetAttribute("_onshow", [=[
+    f:SetAttribute("_onshow", ([=[
         self:ClearBindings()
-        self:SetBindingClick(true, "ESCAPE", "StreamingTouchSacFermer")
-    ]=])
+        self:SetBindingClick(true, "ESCAPE", "%s")
+    ]=]):format(self.prefix .. "Fermer"))
     f:SetAttribute("_onhide", [=[ self:ClearBindings() ]=])
 
-    -- Trier, Vendre le gris.
-    f.sort = G.Pill(head, 92, 30, "Trier", function() K.Sort() end, "Interface\\Icons\\INV_Misc_Note_04")
+    f.sort = G.Pill(head, 92, 30, "Trier", function() win:Sort() end, "Interface\\Icons\\INV_Misc_Note_04")
     f.sort:SetPoint("RIGHT", close, "LEFT", -8, 0)
-    f.sell = G.Pill(head, 150, 30, "Vendre le gris", function() K.SellJunk() end, "Interface\\Icons\\INV_Misc_Coin_02")
-    f.sell:SetPoint("RIGHT", f.sort, "LEFT", -8, 0)
-    f.sell:Hide()
-    f.switch = G.Pill(head, 150, 30, "Sacs / Banque", function() K.SetMode(K.mode == "bank" and "bags" or "bank") end,
-        "Interface\\Icons\\INV_Misc_Bag_10_Blue")
-    f.switch:SetPoint("RIGHT", f.sort, "LEFT", -8, 0)
-    f.switch:Hide()
+    if not bank then
+        f.sell = G.Pill(head, 150, 30, "Vendre le gris", function() K.SellJunk() end, "Interface\\Icons\\INV_Misc_Coin_02")
+        f.sell:SetPoint("RIGHT", f.sort, "LEFT", -8, 0)
+        f.sell:Hide()
+    end
 
     -- Onglets.
     f.tabs = {}
     local x = 0
     for i, flt in ipairs(K.FILTERS) do
         local w = #flt[2] * 7 + 46
-        local b = G.Pill(f, w, 32, flt[2], function() K.SetFilter(flt[1]) end, "Interface\\Icons\\" .. flt[3])
+        local b = G.Pill(f, w, 32, flt[2], function() win:SetFilter(flt[1]) end, "Interface\\Icons\\" .. flt[3])
         b:SetPoint("TOPLEFT", K.PAD + x, -66)
         b.key = flt[1]
         f.tabs[i] = b
@@ -382,123 +385,133 @@ function K.Build()
 
     local grid = CreateFrame("Frame", nil, f)
     grid:SetPoint("TOPLEFT", K.PAD, -110)
-    K.grid = grid
+    self.grid = grid
     f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     f.empty:SetPoint("TOP", grid, "TOP", 0, -20)
 
     f:SetScript("OnShow", function()
-        K.Layout()
+        win:Layout()
         if PlaySound and SOUNDKIT and SOUNDKIT.IG_BACKPACK_OPEN then pcall(PlaySound, SOUNDKIT.IG_BACKPACK_OPEN) end
     end)
     f:SetScript("OnHide", function()
         GameTooltip:Hide()
-        -- Fermer la fenêtre pendant la banque ferme aussi la banque.
+        -- Fermer l'une des deux fenêtres chez le banquier ferme la banque.
         if K.bankOpen and CloseBankFrame then pcall(CloseBankFrame) end
         if PlaySound and SOUNDKIT and SOUNDKIT.IG_BACKPACK_CLOSE then pcall(PlaySound, SOUNDKIT.IG_BACKPACK_CLOSE) end
     end)
 end
 
--- Place des cases selon l'onglet. Hors combat (cases sécurisées) ; en combat, seulement l'image.
-function K.Layout()
-    local f = K.frame
-    if not f then return end
-    if InCombatLockdown() then
-        K.pending = true
-        K.Refresh()
+-- Où se met la fenêtre : chez le banquier, la banque à gauche du milieu et le sac à droite ;
+-- sinon à la place où on l'a glissée, ou au centre.
+function W:Place()
+    local f = self.frame
+    f:ClearAllPoints()
+    if K.bankOpen then
+        if self.kind == "bank" then f:SetPoint("RIGHT", UIParent, "CENTER", -8 / f:GetScale(), 10)
+        else f:SetPoint("LEFT", UIParent, "CENTER", 8 / f:GetScale(), 10) end
         return
     end
-    K.pending = nil
+    local pos = DB()[self.kind == "bank" and "banquePos" or "sacPos"]
+    if pos then f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", pos.x, pos.y)
+    else f:SetPoint("CENTER", UIParent, "CENTER", 0, 10) end
+end
+
+-- Place des cases selon l'onglet. Hors combat (cases sécurisées) ; en combat, seulement l'image.
+function W:Layout()
+    local f = self.frame
+    if not f then return end
+    if InCombatLockdown() then
+        self.pending = true
+        self:Refresh()
+        return
+    end
+    self.pending = nil
     local n = 0
     local cols = K.COLS
     local step = K.SIZE + K.GAP
     local total, free = 0, 0
-    for _, bag in ipairs(ShownBags()) do
+    for _, bag in ipairs(self:Bags()) do
         local slots = NumSlots(bag)
         total = total + slots
         free = free + Free(bag)
         for slot = 1, slots do
             local _, _, quality, itemID = Info(bag, slot)
             local fam = itemID and Family(itemID, quality) or nil
-            if K.filter == "all" or fam == K.filter then
+            if self.filter == "all" or fam == self.filter then
                 n = n + 1
-                local b = K.buttons[n] or K.NewButton(n)
+                local b = self.buttons[n] or self:NewButton(n)
                 b.bag, b.slot = bag, slot
                 if b.stBlizz then
-                    b:SetParent(K.BagParent(bag))
+                    b:SetParent(self:BagParent(bag))
                     b:SetID(slot)
                 else
                     b:SetAttribute("item", bag .. " " .. slot)
                 end
                 b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", K.grid, "TOPLEFT", ((n - 1) % cols) * step, -math.floor((n - 1) / cols) * step)
+                b:SetPoint("TOPLEFT", self.grid, "TOPLEFT", ((n - 1) % cols) * step, -math.floor((n - 1) / cols) * step)
                 b:Show()
                 K.Paint(b)
             end
         end
     end
-    for i = n + 1, #K.buttons do
-        K.buttons[i]:Hide()
-        K.buttons[i].bag = nil
+    for i = n + 1, #self.buttons do
+        self.buttons[i]:Hide()
+        self.buttons[i].bag = nil
     end
-    K.shown = n
+    self.shown = n
     local rows = math.max(1, math.ceil(n / cols))
     local gridW = cols * step - K.GAP
-    K.grid:SetSize(gridW, rows * step)
+    self.grid:SetSize(gridW, rows * step)
     local width = math.max(gridW, f.tabsWidth or 0) + K.PAD * 2
     f:SetSize(width, 110 + rows * step + K.PAD)
     f.empty:SetText(n == 0 and "Rien ici." or "")
-    -- Toujours entière à l'écran (téléphone en paysage) ; à sa place, ou au centre.
-    local scale = math.min(1, UIParent:GetHeight() * .92 / f:GetHeight(), UIParent:GetWidth() * .9 / width)
+    -- Toujours entière à l'écran ; chez le banquier, chacune tient dans une moitié.
+    local maxW = K.bankOpen and .48 or .9
+    local scale = math.min(1, UIParent:GetHeight() * .9 / f:GetHeight(), UIParent:GetWidth() * maxW / width)
     f:SetScale(scale)
-    f:ClearAllPoints()
-    local pos = DB().sacPos
-    if pos then
-        f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", pos.x, pos.y)
-    else
-        f:SetPoint("CENTER", UIParent, "CENTER", 0, 10)
-    end
+    self:Place()
     f.free:SetText(string.format("%d places libres sur %d", free, total))
-    f.title:SetText(K.mode == "bank" and "Banque" or "Sacs")
-    if f.switch then f.switch:SetShown(K.bankOpen and true or false) end
-    K.Money()
-    for _, t in ipairs(f.tabs) do t:Paint(t.key == K.filter) end
-    f.sell:SetShown(MerchantFrame and MerchantFrame:IsShown() or false)
+    self:Money()
+    for _, t in ipairs(f.tabs) do t:Paint(t.key == self.filter) end
+    if f.sell then f.sell:SetShown(MerchantFrame and MerchantFrame:IsShown() or false) end
 end
 
 -- Ce qui change souvent (nombre, recharge, objet pris) : seulement l'image des cases.
-function K.Refresh()
-    if not K.frame or not K.frame:IsShown() then return end
-    for i = 1, K.shown or 0 do
-        local b = K.buttons[i]
+function W:Refresh()
+    if not self.frame or not self.frame:IsShown() then return end
+    for i = 1, self.shown or 0 do
+        local b = self.buttons[i]
         if b and b.bag then K.Paint(b) end
     end
-    K.Money()
+    self:Money()
 end
-
-function K.Money()
-    if K.frame and GetMoney then
+function W:Money()
+    local f = self.frame
+    if f and GetMoney and self.kind ~= "bank" then
         local m = GetMoney()
-        if GetCoinTextureString then K.frame.money:SetText(GetCoinTextureString(m)) else K.frame.money:SetText(math.floor(m / 10000) .. " po") end
+        if GetCoinTextureString then f.money:SetText(GetCoinTextureString(m)) else f.money:SetText(math.floor(m / 10000) .. " po") end
     end
 end
-
-function K.SetFilter(key)
+function W:SetFilter(key)
     if InCombatLockdown() then Say("les onglets du sac changent hors combat.") return end
-    K.filter = key
-    K.Layout()
+    self.filter = key
+    self:Layout()
 end
-
-function K.SetMode(mode)
-    if InCombatLockdown() then return end
-    K.mode = mode
-    K.Layout()
-end
-
-function K.Sort()
+function W:Sort()
     local f = CC.SortBags or SortBags
-    if K.mode == "bank" then f = CC.SortBankBags or SortBankBags end
+    if self.kind == "bank" then f = CC.SortBankBags or SortBankBags end
     if f then pcall(f) else Say("ce jeu ne sait pas trier les sacs.") end
 end
+
+-- Les deux fenêtres.
+local bags, bankWin = NewWindow("bags"), NewWindow("bank")
+K.bags, K.bank = bags, bankWin
+function K.Build()
+    bags:Build()
+    K.frame = bags.frame
+end
+function K.Layout() bags:Layout() end
+function K.Refresh() bags:Refresh() bankWin:Refresh() end
 
 -- Chez un marchand : vend toute la camelote grise (12 objets à la fois, comme le rachat du marchand).
 function K.SellJunk()
@@ -532,10 +545,8 @@ local function HideBlizzard()
         if c:IsShown() then pcall(c.Hide, c) end
     end
 end
--- want : true ouvrir, false fermer, nil basculer. Le jeu appelle plusieurs de ces fonctions d'un coup
--- (« basculer » appelle « ouvrir » quand il croit les sacs fermés, ce qui est toujours le cas puisque
--- ses sacs à lui sont cachés) : on note les demandes et on décide une seule fois, à l'image suivante.
--- Une bascule l'emporte : touche Sacs une fois = ouvert, une deuxième fois = fermé.
+-- want : true ouvrir, false fermer, nil basculer. Le jeu appelle plusieurs de ces fonctions d'un coup :
+-- on note les demandes et on décide une seule fois, à l'image suivante. Une bascule l'emporte.
 function K.Want(want)
     if not K.On() or InCombatLockdown() then return end
     HideBlizzard()
@@ -550,7 +561,7 @@ function K.Resolve()
     local r = K.req or {}
     K.req = nil
     if not K.On() or InCombatLockdown() then return end
-    if not K.frame then K.Build() end
+    K.Build()
     if not K.frame then return end
     HideBlizzard()
     local want
@@ -558,6 +569,8 @@ function K.Resolve()
     elseif r.close then want = false
     elseif r.open then want = true
     else return end
+    -- Chez le banquier, le sac ne se ferme pas tout seul (le jeu ferme les sacs en ouvrant la banque).
+    if not want and K.bankOpen and not r.toggle then return end
     if want then K.frame:Show() else K.frame:Hide() end
 end
 
@@ -586,6 +599,7 @@ function K.Hook()
     for _, name in ipairs({"CloseAllBags", "CloseBackpack"}) do
         if type(_G[name]) == "function" then
             hooksecurefunc(name, function()
+                if K.bankOpen then return end
                 if K.frame and K.frame:IsShown() and not InCombatLockdown() then K.frame:Hide() end
             end)
         end
@@ -603,6 +617,10 @@ SlashCmdList.STREAMINGTOUCHSAC = function(arg)
     elseif arg:find("on") then
         DB().sacOff = nil
         Say("sac tactile activé.")
+    elseif arg:find("reset") then
+        DB().sacPos, DB().banquePos = nil, nil
+        if not InCombatLockdown() then bags:Layout() bankWin:Layout() end
+        Say("sac et banque remis au centre.")
     else
         if InCombatLockdown() then Say("le sac tactile s'ouvre hors combat.") return end
         DB().sacOff = nil
@@ -616,6 +634,7 @@ for _, ev in ipairs({"PLAYER_LOGIN", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BAG_UP
     "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "PLAYERBANKBAGSLOTS_CHANGED"}) do
     pcall(K.events.RegisterEvent, K.events, ev)
 end
+local function Shown(w) return w.frame and w.frame:IsShown() end
 K.events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         if not DB().sacBackV319 then
@@ -625,35 +644,40 @@ K.events:SetScript("OnEvent", function(_, event)
         K.Hook()
         C_Timer.After(1, function() if not InCombatLockdown() then K.Build() end end)
     elseif event == "BAG_UPDATE_DELAYED" or event == "BAG_UPDATE" then
-        if K.frame and K.frame:IsShown() then
-            if K.filter ~= "all" or event == "BAG_UPDATE_DELAYED" then K.Layout() else K.Refresh() end
+        for _, w in ipairs({bags, bankWin}) do
+            if Shown(w) then
+                if w.filter ~= "all" or event == "BAG_UPDATE_DELAYED" then w:Layout() else w:Refresh() end
+            end
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
-        if K.pending and K.frame and K.frame:IsShown() then K.Layout() end
+        for _, w in ipairs({bags, bankWin}) do if w.pending and Shown(w) then w:Layout() end end
     elseif event == "BANKFRAME_OPENED" then
         if not K.On() or InCombatLockdown() then return end
         K.bankOpen = true
-        K.mode = "bank"
-        if not K.frame then K.Build() end
+        K.Build()
+        bankWin:Build()
         K.HideBlizzBank()
         C_Timer.After(0, function() pcall(K.HideBlizzBank) end)
-        if K.frame then
-            if K.frame:IsShown() then K.Layout() else K.frame:Show() end
-        end
+        K.bagsByBank = not Shown(bags)
+        if Shown(bankWin) then bankWin:Layout() else bankWin.frame:Show() end
+        if Shown(bags) then bags:Layout() else bags.frame:Show() end
     elseif event == "BANKFRAME_CLOSED" then
         local was = K.bankOpen
         K.bankOpen = nil
-        K.mode = "bags"
         if _G.BankFrame then pcall(_G.BankFrame.SetAlpha, _G.BankFrame, 1) end
-        if was and K.frame and K.frame:IsShown() and not InCombatLockdown() then K.frame:Hide() end
+        if was and not InCombatLockdown() then
+            if Shown(bankWin) then bankWin.frame:Hide() end
+            if Shown(bags) then
+                if K.bagsByBank then bags.frame:Hide() else bags:Layout() end
+            end
+        end
+        K.bagsByBank = nil
     elseif event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED" then
-        if K.mode == "bank" and K.frame and K.frame:IsShown() then
-            if InCombatLockdown() then K.Refresh() else K.Layout() end
+        if Shown(bankWin) then
+            if InCombatLockdown() then bankWin:Refresh() else bankWin:Layout() end
         end
     elseif event == "MERCHANT_SHOW" or event == "MERCHANT_CLOSED" then
-        if K.frame and K.frame.sell then
-            K.frame.sell:SetShown(event == "MERCHANT_SHOW")
-        end
+        if bags.frame and bags.frame.sell then bags.frame.sell:SetShown(event == "MERCHANT_SHOW") end
     else
         K.Refresh()
     end

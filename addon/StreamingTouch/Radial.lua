@@ -1085,6 +1085,9 @@ function R.NewSat()
     SecureHandlerWrapScript(s, "OnClick", R.main, R.PRE, R.POST)
     s:HookScript("OnEnter", function(self) R.Tooltip(self) end)
     s:HookScript("OnLeave", function(self) R.HideTooltip(self) end)
+    -- 3.0.1 : un sort lâché sur la médaille devient le second sort de son bouton.
+    s:SetScript("OnReceiveDrag", function(self) R.DropHold(self.owner) end)
+    s:HookScript("OnMouseUp", function(self) if GetCursorInfo and GetCursorInfo() then R.DropHold(self.owner) end end)
     R.sats[n] = s
     return s
 end
@@ -1112,6 +1115,7 @@ function R.Satellite(b, hold, size, x, y, frame, color, shape, holdSpell, holdMa
     s.itemID = hold.a == "ITEM" and hold.item or nil
     s.petSlot, s.run = nil, nil
     s.name = holdSpell or hold.label or hold.macro
+    s.owner = b
     R.Paint(s, ss, R.HoldIcon(hold), color, shape, "")
     s:Show()
     b.sat = s
@@ -1379,6 +1383,7 @@ R.TAB = [=[
     ring:SetAttribute("current", mine)
 ]=]
 R.PRE = [=[
+    if owner:GetAttribute("tenu") then return false end
     local keydown = owner:GetAttribute("keydown")
     if (down and keydown) or (not down and not keydown) then
         local pop = self:GetAttribute("flyout") and self:GetFrameRef("flypop")
@@ -2096,6 +2101,8 @@ function R.NewItem()
     b:HookScript("OnLeave", function(self) R.HideTooltip(self) end)
     -- Un sort lâché sur l'arc depuis le grimoire : il se met à cette place.
     b:SetScript("OnReceiveDrag", function(self) R.DropOn(self) end)
+    -- 3.0.1 : au toucher, le doigt « lâche » par un relâchement de clic : on dépose aussi là.
+    b:HookScript("OnMouseUp", function(self) if GetCursorInfo and GetCursorInfo() then R.DropOn(self) end end)
     R.pool[n] = b
     return b
 end
@@ -3999,6 +4006,22 @@ function R.FlushLearn()
     for _, e in ipairs(list or {}) do pcall(R.AutoLearn, e[1], e[2]) end
 end
 -- Lâché sur un sort de l'arc : le nouveau prend sa place (l'ancien se pousse).
+-- 3.0.1 : un sort lâché sur une médaille : second sort du bouton de cette médaille.
+function R.DropHold(b)
+    if not b or InCombatLockdown() or not R.opts.fixed then return end
+    local page = b.page and R.cfg and R.cfg.pages[b.page]
+    if not page then return end
+    local at
+    for i, item in ipairs(page.items) do if item == b.item then at = i break end end
+    local list = CursorItems()
+    local new = list and #list == 1 and list[1]
+    if not at or not new or new.a == "FLYOUT" then return end
+    if ClearCursor then ClearCursor() end
+    local old = page.items[at]
+    old.hold = new
+    R.Apply()
+    Say("second sort de « " .. (old.label or (old.a == "SPELL" and SpellName(old.spell)) or "?") .. " » : " .. (new.label or "?") .. ".")
+end
 function R.DropOn(b)
     local page = b.page and R.cfg and R.cfg.pages[b.page]
     if not page then return R.Drop(R.ring and R.ring:GetAttribute("current") or 1) end
@@ -4013,6 +4036,14 @@ function R.DropOn(b)
             local oldName = old.label or (old.a == "SPELL" and SpellName(old.spell)) or old.macro or "?"
             -- Lâché sur la médaille (le rond du haut) : devient le second sort du bouton.
             local medal = b.holdFrame and b.holdFrame:IsShown() and b.holdFrame:IsMouseOver()
+            if not medal and GetCursorPosition then
+                local _, cy = GetCursorPosition()
+                local scale = b:GetEffectiveScale()
+                local top, bottom = b:GetTop(), b:GetBottom()
+                if cy and top and bottom and scale and scale > 0 then
+                    medal = (cy / scale) > (top - (top - bottom) * .3)
+                end
+            end
             if medal or (not old.hold and #page.items >= R.MAXITEMS and IsShiftKeyDown and IsShiftKeyDown()) then
                 if ClearCursor then ClearCursor() end
                 old.hold = new
@@ -6694,7 +6725,7 @@ function G.Build()
     local th = addon.Theme()
     p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", unpack(th.title))
     p.title:SetPoint("TOPLEFT", 60, -11)
-    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0", unpack(th.sub))
+    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.1", unpack(th.sub))
     p.subtitle:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
     local close = CreateFrame("Button", nil, head)
     close:SetSize(32, 32)
@@ -7552,5 +7583,194 @@ function B.Best(spell)
     local name = type(spell) == "string" and spell or SpellName(spell)
     local entry = name and B.book and B.book[name]
     return entry and entry.id
+end
+end
+
+-- 3.0.1 : un sort, une macro ou un objet tenu au doigt : les boutons de l'arc et du menu ne lancent rien
+-- au relâchement (on dépose). Hors combat seulement (en combat, on ne change pas l'arc).
+do
+    local f = CreateFrame("Frame")
+    for _, e in ipairs({"CURSOR_CHANGED", "CURSOR_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED"}) do
+        pcall(f.RegisterEvent, f, e)
+    end
+    f:SetScript("OnEvent", function()
+        if InCombatLockdown() then return end
+        local held = GetCursorInfo and GetCursorInfo() and true or nil
+        for _, R in ipairs({addon.spells, addon.radial}) do
+            if R and R.main then pcall(R.main.SetAttribute, R.main, "tenu", held) end
+        end
+    end)
+end
+
+-- ==== 3.0.1 : les réglages façon Blizzard =================================================================
+-- Même contenu, nouvel habit : la fenêtre des options du jeu (fond sombre et cadre doré), les catégories en
+-- liste à gauche (comme les options de Blizzard), les boutons rouges et or du jeu, en plus grand pour le doigt.
+do
+local G = addon.settings
+if G then
+    local UP, DOWN, HL = "Interface\\Buttons\\UI-Panel-Button-Up", "Interface\\Buttons\\UI-Panel-Button-Down",
+        "Interface\\Buttons\\UI-Panel-Button-Highlight"
+    local ROW_HL = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
+    local GOLD, WHITE_TXT = {1, .82, 0}, {1, 1, 1}
+    local function HideBox(box)
+        if type(box) == "table" and box.parts then
+            for _, t in ipairs(box.parts) do t:SetAlpha(0) end
+        end
+    end
+    -- Le bouton du jeu en trois morceaux (les bouts gardent leur forme, le milieu s'étire).
+    local function Slices(b)
+        local h = b:GetHeight()
+        local cap = math.max(6, math.floor(h * 12 / 22 + .5))
+        local function piece(l, r)
+            local t = b:CreateTexture(nil, "BACKGROUND", nil, 3)
+            t:SetTexCoord(l, r, 0, .6875)
+            return t
+        end
+        b.bl, b.bm, b.br = piece(0, .09375), piece(.09375, .53125), piece(.53125, .625)
+        b.bl:SetPoint("TOPLEFT") b.bl:SetPoint("BOTTOMLEFT") b.bl:SetWidth(cap)
+        b.br:SetPoint("TOPRIGHT") b.br:SetPoint("BOTTOMRIGHT") b.br:SetWidth(cap)
+        b.bm:SetPoint("TOPLEFT", b.bl, "TOPRIGHT") b.bm:SetPoint("BOTTOMRIGHT", b.br, "BOTTOMLEFT")
+        b.bh = b:CreateTexture(nil, "BACKGROUND", nil, 4)
+        b.bh:SetTexture(HL)
+        b.bh:SetTexCoord(0, .625, 0, .6875)
+        b.bh:SetBlendMode("ADD")
+        b.bh:SetAllPoints()
+    end
+    local function SetArt(b, file)
+        for _, t in ipairs({b.bl, b.bm, b.br}) do t:SetTexture(file) end
+    end
+    local function BlizzButton(b)
+        HideBox(b.edge) HideBox(b.fill)
+        Slices(b)
+        function b:Look(on, hot, down)
+            SetArt(self, (down or on) and DOWN or UP)
+            self.bh:SetAlpha(on and .55 or hot and .35 or 0)
+            if on then for _, t in ipairs({self.bl, self.bm, self.br}) do t:SetVertexColor(1, .88, .5) end
+            else for _, t in ipairs({self.bl, self.bm, self.br}) do t:SetVertexColor(1, 1, 1) end end
+        end
+        hooksecurefunc(b, "Paint", function(self, on)
+            local c = on and WHITE_TXT or GOLD
+            self.text:SetTextColor(c[1], c[2], c[3])
+        end)
+        if b.text.SetShadowOffset then b.text:SetShadowOffset(1, -1) end
+        b:Paint(b.on)
+    end
+    -- Une catégorie de la liste de gauche : texte doré, ligne surlignée quand elle est choisie.
+    local function BlizzCategory(b)
+        HideBox(b.edge) HideBox(b.fill)
+        b.row = b:CreateTexture(nil, "BACKGROUND", nil, 3)
+        b.row:SetTexture(ROW_HL)
+        b.row:SetBlendMode("ADD")
+        b.row:SetPoint("TOPLEFT", 0, -2)
+        b.row:SetPoint("BOTTOMRIGHT", 0, 2)
+        b.mark = b:CreateTexture(nil, "ARTWORK")
+        b.mark:SetColorTexture(1, .82, 0, 1)
+        b.mark:SetSize(3, b:GetHeight() - 10)
+        b.mark:SetPoint("LEFT", 0, 0)
+        function b:Look(on, hot)
+            self.row:SetAlpha(on and .85 or hot and .35 or 0)
+            self.mark:SetShown(on and true or false)
+        end
+        hooksecurefunc(b, "Paint", function(self, on)
+            local c = on and WHITE_TXT or GOLD
+            self.text:SetTextColor(c[1], c[2], c[3])
+        end)
+        if b.icon then b.icon:Show() b.text:ClearAllPoints() b.text:SetPoint("LEFT", b.icon, "RIGHT", 9, 0)
+        else b.text:ClearAllPoints() b.text:SetPoint("LEFT", 14, 0) end
+        b.text:SetFontObject(GameFontNormal)
+        b:Paint(b.on)
+    end
+    local function Tree(frame, depth, tabs)
+        if not frame or depth > 12 then return end
+        for _, c in ipairs({frame:GetChildren()}) do
+            if c.Look and c.Paint and c.edge and c.fill and c.text and not c.stBlizz2 and not tabs[c] then
+                c.stBlizz2 = true
+                pcall(BlizzButton, c)
+            end
+            Tree(c, depth + 1, tabs)
+        end
+    end
+    local function Skin()
+        local p = G.panel
+        if not p then return end
+        local tabs = {}
+        for _, b in ipairs(p.tabs or {}) do tabs[b] = true end
+        if not p.stBlizz then
+            p.stBlizz = true
+            HideBox(p.edge) HideBox(p.back)
+            if p.SetBackdrop then
+                p:SetBackdrop({bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+                    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", tile = true, tileSize = 32, edgeSize = 32,
+                    insets = {left = 11, right = 12, top = 12, bottom = 11}})
+                p:SetBackdropColor(0, 0, 0, .92)
+            end
+            -- Bandeau : le titre posé sur la bannière dorée du jeu.
+            for _, r in ipairs({p:GetChildren()}) do
+                if r.GetHeight and math.floor(r:GetHeight() + .5) == 56 and r ~= p.close then
+                    for _, t in ipairs({r:GetRegions()}) do
+                        if t.GetObjectType and t:GetObjectType() == "Texture" and t ~= p.logo then t:SetAlpha(0) end
+                    end
+                end
+            end
+            local banner = p:CreateTexture(nil, "ARTWORK")
+            banner:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Header")
+            banner:SetSize(360, 64)
+            banner:SetPoint("TOP", 0, 14)
+            p.banner = banner
+            if p.title then p.title:SetAlpha(0) end
+            local bt = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            bt:SetText("Streaming Touch")
+            bt:SetPoint("TOP", banner, "TOP", 0, -14)
+            -- Liste des catégories à gauche, dans un cadre en creux.
+            local side = CreateFrame("Frame", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            side:SetPoint("TOPLEFT", 16, -74)
+            side:SetSize(188, 506)
+            if side.SetBackdrop then
+                side:SetBackdrop({bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+                    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16,
+                    insets = {left = 4, right = 4, top = 4, bottom = 4}})
+                side:SetBackdropColor(.06, .05, .03, .75)
+                side:SetBackdropBorderColor(.75, .6, .3, .9)
+            end
+            side:SetFrameLevel(p:GetFrameLevel() + 1)
+            p.side = side
+            local k = 0
+            for i, b in ipairs(p.tabs) do
+                if b:IsShown() or i ~= 2 then
+                    if i ~= 2 then
+                        b:ClearAllPoints()
+                        b:SetSize(176, 40)
+                        b:SetPoint("TOPLEFT", side, "TOPLEFT", 6, -8 - k * 42)
+                        b:SetFrameLevel(side:GetFrameLevel() + 2)
+                        k = k + 1
+                    end
+                end
+                pcall(BlizzCategory, b)
+            end
+            -- Le contenu à droite de la liste.
+            local function Move(frame, dy)
+                if not frame then return end
+                local _, _, _, x, y = frame:GetPoint(1)
+                if not y then return end
+                frame:ClearAllPoints()
+                frame:SetPoint("TOPLEFT", p, "TOPLEFT", 216, y + dy)
+            end
+            for i = 1, #p.pages do
+                Move(p.pages[i], 42)
+                if p.subbars[i] then Move(p.subbars[i], 42) end
+                if p.edits[i] then Move(p.edits[i], 42) end
+            end
+        end
+        Tree(p, 0, tabs)
+        p:SetSize(900, 600)
+        p:SetScale(math.min(1, UIParent:GetHeight() * .96 / 600, UIParent:GetWidth() * .96 / 900))
+    end
+    G.SkinBlizzard = Skin
+    local open = G.Open
+    G.Open = function(tab)
+        open(tab)
+        pcall(Skin)
+    end
+    hooksecurefunc(G, "Refresh", function() pcall(Skin) end)
 end
 end
