@@ -526,9 +526,70 @@ local function BankBagButtons()
     end
     return list
 end
+local function TabBank()
+    return C_Bank and C_Bank.FetchNextPurchasableBankTabData and Enum and Enum.BankType and Enum.BankType.Character
+end
+function K.BankTabs(w, gridH)
+    local f = w.frame
+    local bt = Enum.BankType.Character
+    local top = -110 - gridH - 10
+    f.slotsTitle:SetText("Onglets de la banque")
+    f.slotsTitle:ClearAllPoints()
+    f.slotsTitle:SetPoint("TOPLEFT", K.PAD, top)
+    f.slotsRow:ClearAllPoints()
+    f.slotsRow:SetPoint("TOPLEFT", K.PAD, top - 20)
+    f.tabIcons = f.tabIcons or {}
+    local ok, data = pcall(C_Bank.FetchPurchasedBankTabData, bt)
+    data = ok and type(data) == "table" and data or {}
+    for i = 1, math.max(#data, #f.tabIcons) do
+        local t = f.tabIcons[i]
+        if not t and data[i] then
+            t = f.slotsRow:CreateTexture(nil, "ARTWORK")
+            t:SetSize(40, 40)
+            t:SetTexCoord(.07, .93, .07, .93)
+            f.tabIcons[i] = t
+        end
+        if t then
+            if data[i] then
+                t:ClearAllPoints()
+                t:SetPoint("LEFT", f.slotsRow, "LEFT", (i - 1) * 46, 0)
+                t:SetTexture(data[i].icon or "Interface\\Icons\\INV_Misc_Bag_08")
+                t:Show()
+            else
+                t:Hide()
+            end
+        end
+    end
+    local full = false
+    if C_Bank.HasMaxBankTabs then
+        local ok2, v = pcall(C_Bank.HasMaxBankTabs, bt)
+        full = ok2 and v and true or false
+    end
+    f.buy:ClearAllPoints()
+    f.buy:SetPoint("TOPLEFT", K.PAD + #data * 46 + 12, top - 22)
+    f.buyCost:ClearAllPoints()
+    f.buyCost:SetPoint("LEFT", f.buy, "RIGHT", 10, 0)
+    local nextTab
+    if not full then
+        local ok3, d = pcall(C_Bank.FetchNextPurchasableBankTabData, bt)
+        nextTab = ok3 and type(d) == "table" and d or nil
+    end
+    if nextTab then
+        if f.buy.text then f.buy.text:SetText("Acheter un onglet (" .. (#data + 1) .. ")") end
+        local cost = nextTab.tabCost
+        f.buyCost:SetText(cost and GetCoinTextureString and GetCoinTextureString(cost) or "")
+        f.buy:Show()
+        f.buyCost:Show()
+    else
+        f.buy:Hide()
+        f.buyCost:Hide()
+    end
+    return 72
+end
 function K.BankSlots(w, gridH)
     local f = w.frame
     if not f.slotsRow then return 0 end
+    if TabBank() then return K.BankTabs(w, gridH) end
     local top = -110 - gridH - 10
     f.slotsTitle:ClearAllPoints()
     f.slotsTitle:SetPoint("TOPLEFT", K.PAD, top)
@@ -582,6 +643,15 @@ function K.BankSlotsHome()
 end
 function K.BuySlot()
     if InCombatLockdown() then return end
+    if TabBank() then
+        local bt = Enum.BankType.Character
+        if StaticPopupDialogs and StaticPopupDialogs.CONFIRM_BUY_BANK_TAB and StaticPopup_Show then
+            StaticPopup_Show("CONFIRM_BUY_BANK_TAB", nil, nil, {bankType = bt})
+        elseif C_Bank.PurchaseBankTab then
+            pcall(C_Bank.PurchaseBankTab, bt)
+        end
+        return
+    end
     if StaticPopupDialogs and StaticPopupDialogs.CONFIRM_BUY_BANK_SLOT and StaticPopup_Show then
         StaticPopup_Show("CONFIRM_BUY_BANK_SLOT")
     elseif PurchaseSlot then
@@ -721,6 +791,8 @@ for _, ev in ipairs({"PLAYER_LOGIN", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BAG_UP
     pcall(K.events.RegisterEvent, K.events, ev)
 end
 pcall(K.events.RegisterEvent, K.events, "PLAYERBANKBAGSLOTS_CHANGED")
+pcall(K.events.RegisterEvent, K.events, "BANK_TABS_CHANGED")
+pcall(K.events.RegisterEvent, K.events, "BANK_TAB_SETTINGS_UPDATED")
 local function Shown(w) return w.frame and w.frame:IsShown() end
 K.events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
@@ -760,7 +832,8 @@ K.events:SetScript("OnEvent", function(_, event)
             end
         end
         K.bagsByBank = nil
-    elseif event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED" then
+    elseif event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED"
+        or event == "BANK_TABS_CHANGED" or event == "BANK_TAB_SETTINGS_UPDATED" then
         if Shown(bankWin) then
             if InCombatLockdown() then bankWin:Refresh() else bankWin:Layout() end
         end

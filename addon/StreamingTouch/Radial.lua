@@ -2770,7 +2770,7 @@ function R.Layout()
         end
         -- 3.0.2 : un sort tenu au doigt : les places libres de la page affichée apparaissent (ronds vides).
         if R.ghosts and R.opts.fixed and p == shownPage then
-            while #list < R.MAXITEMS and #pages[p].items < R.MAXITEMS do list[#list + 1] = {a = "GHOST"} end
+            while #list < R.MAXITEMS do list[#list + 1] = {a = "GHOST"} end
         end
         visible[p] = list
     end
@@ -3002,6 +3002,7 @@ function R.Layout()
             R.HoldBadge(b, hold, size)
             b.ghostMedal = nil
             local simpleItem = item.a == "SPELL" or item.a == "MACRO" or item.a == "TEXT" or item.a == "ITEM"
+                or item.a == "GHOST"
             if not hold and R.ghosts and p == shownPage and simpleItem then
                 pcall(R.HoldBadge, b, {a = "SPELL", spell = 0, label = ""}, size)
                 local f = b.holdFrame
@@ -4083,6 +4084,30 @@ function R.DropOn(b)
     if b.item and b.item.a == "GHOST" and R.cfg and not InCombatLockdown() then
         local pages = R.cfg.pages
         local index = b.page
+        -- Page pleine de sorts pas encore appris (cachés) : le premier laisse sa place et part dans Divers
+        -- (ou sur une page qui a de la place) ; il n'est jamais perdu.
+        local page = pages[index]
+        if page and #page.items >= R.MAXITEMS and R.opts.hideUnknown then
+            for i, it in ipairs(page.items) do
+                if not R.Known(it) then
+                    local Q = addon.barre
+                    local q = Q and Q.Config and Q.Config().items
+                    local home
+                    if q and Q.MAX and #q < Q.MAX then home = q
+                    else
+                        for k = 1, math.min(#pages, R.MAXPAGES) do
+                            if k ~= index and #pages[k].items < R.MAXITEMS then home = pages[k].items break end
+                        end
+                    end
+                    if home then
+                        table.remove(page.items, i)
+                        home[#home + 1] = it
+                        if home == q then pcall(Q.Layout) end
+                    end
+                    break
+                end
+            end
+        end
         if not pages[index] or #pages[index].items >= R.MAXITEMS then
             index = nil
             for i = 1, math.min(#pages, R.MAXPAGES) do
@@ -6804,7 +6829,7 @@ function G.Build()
     local th = addon.Theme()
     p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", unpack(th.title))
     p.title:SetPoint("TOPLEFT", 60, -11)
-    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.4", unpack(th.sub))
+    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.5", unpack(th.sub))
     p.subtitle:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
     local close = CreateFrame("Button", nil, head)
     close:SetSize(32, 32)
