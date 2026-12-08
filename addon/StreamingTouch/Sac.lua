@@ -1323,3 +1323,59 @@ end)
 
 SLASH_STREAMINGTOUCHDIVERS1 = "/stdivers"
 SlashCmdList.STREAMINGTOUCHDIVERS = function() P.Open() end
+
+-- 3.0.14 : les emplacements de sacs (ceux du jeu) dans le bandeau de notre fenêtre, à côté du titre :
+-- on y glisse un nouveau sac pour l'équiper, ou on retire un sac. Ils retournent chez le jeu à la fermeture.
+do
+    local NAMES = {"CharacterBag0Slot", "CharacterBag1Slot", "CharacterBag2Slot", "CharacterBag3Slot",
+        "CharacterReagentBag0Slot"}
+    local function Home()
+        if InCombatLockdown() then return end
+        for _, n in ipairs(NAMES) do
+            local b = _G[n]
+            if b and b.stHome then
+                pcall(function()
+                    b:SetParent(b.stHome[1])
+                    b:ClearAllPoints()
+                    if b.stHome[2][1] then b:SetPoint(unpack(b.stHome[2])) end
+                    b:SetScale(b.stHome[3] or 1)
+                end)
+                b.stHome = nil
+            end
+        end
+    end
+    local function Place()
+        local w = K.bags
+        local f = w and w.frame
+        if not f or not f.sort or not f:IsShown() or InCombatLockdown() then return end
+        local head = f.sort:GetParent()
+        local x = 330
+        for _, n in ipairs(NAMES) do
+            local b = _G[n]
+            if b then
+                pcall(function()
+                    if not b.stHome then b.stHome = {b:GetParent(), {b:GetPoint(1)}, b:GetScale()} end
+                    b:SetParent(head)
+                    b:SetScale(1.15)
+                    b:ClearAllPoints()
+                    b:SetPoint("LEFT", head, "LEFT", x / 1.15, 0)
+                    b:SetFrameLevel(head:GetFrameLevel() + 5)
+                    b:Show()
+                    x = x + (b:GetWidth() * 1.15) + 8
+                end)
+            end
+        end
+    end
+    local function Hook()
+        local f = K.bags and K.bags.frame
+        if f and not f.stSlotsHook then
+            f.stSlotsHook = true
+            f:HookScript("OnShow", function() C_Timer.After(0, function() pcall(Place) end) end)
+            f:HookScript("OnHide", Home)
+        end
+        pcall(Place)
+    end
+    if K.bags then hooksecurefunc(K.bags, "Layout", Hook) end
+    C_Timer.After(2, Hook)
+end
+
