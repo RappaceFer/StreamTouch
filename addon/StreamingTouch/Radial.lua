@@ -6831,7 +6831,7 @@ function G.Build()
     local th = addon.Theme()
     p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", unpack(th.title))
     p.title:SetPoint("TOPLEFT", 60, -11)
-    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.6", unpack(th.sub))
+    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.7", unpack(th.sub))
     p.subtitle:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
     local close = CreateFrame("Button", nil, head)
     close:SetSize(32, 32)
@@ -7754,11 +7754,18 @@ if G then
     local function BlizzButton(b)
         HideBox(b.edge) HideBox(b.fill)
         Slices(b)
+        -- 3.0.7 : activé = bouton vert avec une coche ; pas activé = le bouton rouge normal.
+        b.check = b:CreateTexture(nil, "OVERLAY", nil, 3)
+        b.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+        b.check:SetSize(22, 22)
+        b.check:SetPoint("LEFT", 8, 0)
+        b.check:Hide()
         function b:Look(on, hot, down)
-            SetArt(self, (down or on) and DOWN or UP)
-            self.bh:SetAlpha(on and .55 or hot and .35 or 0)
-            if on then for _, t in ipairs({self.bl, self.bm, self.br}) do t:SetVertexColor(1, .88, .5) end
+            SetArt(self, down and DOWN or UP)
+            self.bh:SetAlpha(hot and .35 or 0)
+            if on then for _, t in ipairs({self.bl, self.bm, self.br}) do t:SetVertexColor(.3, 1, .3) end
             else for _, t in ipairs({self.bl, self.bm, self.br}) do t:SetVertexColor(1, 1, 1) end end
+            self.check:SetShown(on and true or false)
         end
         hooksecurefunc(b, "Paint", function(self, on)
             local c = on and WHITE_TXT or GOLD
