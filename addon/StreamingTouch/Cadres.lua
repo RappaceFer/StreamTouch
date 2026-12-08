@@ -1810,11 +1810,20 @@ do
     for i = 1, 4 do PVP["party" .. i] = {"PartyMemberFrame" .. i .. "PVPIcon"} end
     local FRAMES = {player = "PlayerFrame", target = "TargetFrame", focus = "FocusFrame"}
     for i = 1, 4 do FRAMES["party" .. i] = "PartyMemberFrame" .. i end
+    local function Has(s)
+        if type(s) ~= "string" or (issecretvalue and issecretvalue(s)) then return false end
+        s = s:upper()
+        return s:find("PVP") ~= nil or s:find("PRESTIGE") ~= nil
+    end
     local function IsPvp(tex)
         local ok, path = pcall(tex.GetTexture, tex)
-        if not ok or path == nil then return false end
-        if issecretvalue and issecretvalue(path) then return false end
-        return type(path) == "string" and path:upper():find("PVP") ~= nil
+        if ok and Has(path) then return true end
+        if tex.GetAtlas then
+            local ok2, atlas = pcall(tex.GetAtlas, tex)
+            if ok2 and Has(atlas) then return true end
+        end
+        local ok3, name = pcall(tex.GetDebugName, tex)
+        return ok3 and Has(name) or false
     end
     local function Find(frame, depth, out)
         if not frame or depth > 5 then return out end
@@ -1833,9 +1842,17 @@ do
             if p then
                 local list = {}
                 for _, n in ipairs(names) do if _G[n] then list[#list + 1] = _G[n] end end
-                if #list == 0 and _G[FRAMES[key]] then Find(_G[FRAMES[key]], 0, list) end
+                if _G[FRAMES[key]] then Find(_G[FRAMES[key]], 0, list) end
                 -- 3.0.11 : l'icône du jeu est cachée ; on pose la nôtre, centrée au-dessus de notre cadre.
-                for _, icon in ipairs(list) do pcall(icon.SetAlpha, icon, 0) end
+                for _, icon in ipairs(list) do
+                    if not icon.stCache then
+                        icon.stCache = true
+                        pcall(hooksecurefunc, icon, "Show", function(self) self:Hide() end)
+                        pcall(hooksecurefunc, icon, "SetShown", function(self, v) if v then self:Hide() end end)
+                    end
+                    pcall(icon.Hide, icon)
+                    pcall(icon.SetAlpha, icon, 0)
+                end
                 addon.JcJIcone(key, p)
             end
         end
@@ -1887,6 +1904,7 @@ do
         for _, e in ipairs({"PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UNIT_FACTION", "PLAYER_FLAGS_CHANGED",
             "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA"}) do pcall(ev.RegisterEvent, ev, e) end
         ev:SetScript("OnEvent", function()
+            pcall(addon.PlacerJcJ)
             local plates = addon.plaques or {}
             for unit in pairs(PVP) do
                 if plates[unit] then pcall(addon.JcJIcone, unit, plates[unit]) end
