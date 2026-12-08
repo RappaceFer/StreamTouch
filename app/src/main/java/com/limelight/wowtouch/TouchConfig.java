@@ -56,6 +56,9 @@ public final class TouchConfig {
     public static int getCameraStickOpacity(Context c){return prefs(c).getInt("touch_camera_stick_opacity",getStickOpacity(c));}
     public static void setCameraStickOpacity(Context c,int v){prefs(c).edit().putInt("touch_camera_stick_opacity",Math.round(bound(v,0,100))).apply();}
     public static boolean isControlEnabled(Context c,int i){return prefs(c).getBoolean("touch_control_visible_"+i,true);}
+    // 1.1.12 : la taille de chaque bouton (en plus de la taille de tous les boutons).
+    public static float getControlScale(Context c,int i){return bound(getF(c,"touch_control_scale_"+i,1.0f),.5f,2.0f);}
+    public static void setControlScale(Context c,int i,float v){putF(c,"touch_control_scale_"+i,bound(v,.5f,2.0f));}
     public static void setControlEnabled(Context c,int i,boolean enabled){prefs(c).edit().putBoolean("touch_control_visible_"+i,enabled).apply();}
     public static int getButtonOpacity(Context c){return prefs(c).getInt("touch_button_opacity",100);}
     public static void setButtonOpacity(Context c,int v){prefs(c).edit().putInt("touch_button_opacity",Math.round(bound(v,0,100))).apply();}

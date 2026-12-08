@@ -272,7 +272,8 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
                 float gx = margeG + 12 * dp + (i % 5) * cote * 1.08f, gy = margeH + 12 * dp + (i / 5) * cote * 1.12f;
                 place = new Commandes.Cadre(gx, gy, gx + cote, gy + cote);
             }
-            float w = place.largeur() * echelle, h = place.hauteur() * echelle;
+            float propre = TouchConfig.getControlScale(c, i);
+            float w = place.largeur() * echelle * propre, h = place.hauteur() * echelle * propre;
             float x = (place.gauche + place.droite) / 2, y = (place.haut + place.bas) / 2;
             px = TouchConfig.getControlX(c, i);
             py = TouchConfig.getControlY(c, i);

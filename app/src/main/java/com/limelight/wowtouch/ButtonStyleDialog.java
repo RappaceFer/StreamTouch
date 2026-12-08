@@ -53,6 +53,7 @@ final class ButtonStyleDialog {
     private TextView heading;
     private CheckBox showLabel;
     private Preview big;
+    private TextView tailleValeur;
     private int selected = Commandes.CLAVIER;
 
     ButtonStyleDialog(Activity activite, String[] labels, int[] defaultIcons, Runnable changed) {
@@ -131,6 +132,34 @@ final class ButtonStyleDialog {
         heading.setPadding(dp(14), 0, 0, 0);
         head.addView(heading);
         contenu.addView(head);
+
+        // 1.1.12 : la taille de ce bouton seulement (50 à 200 %).
+        contenu.addView(caption(Traduction.texte(activite, "Taille de ce bouton", "Size of this button")));
+        LinearLayout tailleRang = new LinearLayout(activite);
+        tailleRang.setGravity(Gravity.CENTER_VERTICAL);
+        Button moins = new Button(activite);
+        moins.setText("−");
+        Parure.habiller(moins, densite);
+        moins.setOnClickListener(v -> changerTaille(-.1f));
+        tailleRang.addView(moins, new LinearLayout.LayoutParams(dp(56), dp(44)));
+        tailleValeur = new TextView(activite);
+        tailleValeur.setTextSize(18);
+        tailleValeur.setGravity(Gravity.CENTER);
+        tailleValeur.setTextColor(Parure.CREME);
+        tailleRang.addView(tailleValeur, new LinearLayout.LayoutParams(dp(90), dp(44)));
+        Button plus = new Button(activite);
+        plus.setText("+");
+        Parure.habiller(plus, densite);
+        plus.setOnClickListener(v -> changerTaille(.1f));
+        tailleRang.addView(plus, new LinearLayout.LayoutParams(dp(56), dp(44)));
+        Button cent = new Button(activite);
+        cent.setText("100 %");
+        Parure.habiller(cent, densite);
+        cent.setOnClickListener(v -> { TouchConfig.setControlScale(activite, selected, 1f); update(); });
+        LinearLayout.LayoutParams pc = new LinearLayout.LayoutParams(dp(96), dp(44));
+        pc.setMargins(dp(10), 0, 0, 0);
+        tailleRang.addView(cent, pc);
+        contenu.addView(tailleRang);
 
         contenu.addView(caption(activite.getString(R.string.st_b_forme)));
         LinearLayout shapeRow = new LinearLayout(activite);
@@ -249,7 +278,7 @@ final class ButtonStyleDialog {
         Button resetOne = new Button(activite);
         resetOne.setText(activite.getString(R.string.st_b_remettre));
         Parure.habiller(resetOne, densite);
-        resetOne.setOnClickListener(v -> { ButtonStyles.reset(activite, selected); update(); });
+        resetOne.setOnClickListener(v -> { ButtonStyles.reset(activite, selected); TouchConfig.setControlScale(activite, selected, 1f); update(); });
         actions.addView(resetOne, new LinearLayout.LayoutParams(0, dp(46), 1));
         Button resetAll = new Button(activite);
         resetAll.setText(activite.getString(R.string.st_b_tout));
@@ -309,8 +338,15 @@ final class ButtonStyleDialog {
         actualiser();
     }
 
+    private void changerTaille(float pas) {
+        float v = Math.round((TouchConfig.getControlScale(activite, selected) + pas) * 10f) / 10f;
+        TouchConfig.setControlScale(activite, selected, v);
+        update();
+    }
+
     private void actualiser() {
         heading.setText(labels[selected]);
+        if (tailleValeur != null) tailleValeur.setText(Math.round(TouchConfig.getControlScale(activite, selected) * 100) + " %");
         big.key = selected;
         big.invalidate();
         for (int i = 0; i < tiles.size(); i++) {

@@ -347,7 +347,7 @@ public final class Grimoire extends FrameLayout {
                 tr("Remets ou enlève un bouton : Sac, Carte, Clavier…", "Show or hide a button: Bag, Map, Keyboard…"),
                 false, () -> { fermer(); ecran.executer(ActionTactile.REGLAGES); });
         action(R.drawable.st_ic_squares_four, GEMME_ORANGE, tr("Style des boutons", "Button style"),
-                tr("Forme, couleur, icône et couleur de l'icône.", "Shape, colour, icon and icon colour."),
+                tr("Taille de chaque bouton, forme, couleur et icône.", "Size of each button, shape, colour and icon."),
                 false, () -> { fermer(); ecran.executer(ActionTactile.BOUTONS); });
         action(R.drawable.st_ic_arrow_counter_clockwise, GEMME_GRIS, tr("Remettre les places d'origine", "Reset positions"), null,
                 false, () -> confirmer(tr("Remettre tous les boutons à leur place d'origine ?", "Put every button back in its original place?"),
