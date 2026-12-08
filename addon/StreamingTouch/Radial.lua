@@ -4007,6 +4007,7 @@ end
 -- première page qui a de la place, sinon dans la barre Divers. Pas les passifs, pas l'onglet Général
 -- (métiers, raciaux), pas un nouveau rang d'un sort déjà là (le meilleur rang est toujours lancé).
 function R.AutoLearn(id, tab)
+    do return end -- 3.0.8 : coupé (le sort se glisse du grimoire sur l'arc).
     if not R.opts.fixed or not R.cfg or type(id) ~= "number" then return end
     if (StreamingTouchDB or {}).autoLearnOff or tab == 1 then return end
     if IsPassiveSpell then
@@ -6767,13 +6768,32 @@ local function Pill(parent, width, height, text, onClick, icon)
 end
 
 local function Section(parent, text, x, y, width)
-    local sr, sg, sb = addon.TC("section")
-    local f = Font(parent, "GameFontNormal", text, sr, sg, sb)
-    f:SetPoint("TOPLEFT", x, y)
+    local w = width or 300
+    local band = parent:CreateTexture(nil, "BACKGROUND", nil, 2)
+    band:SetColorTexture(1, 1, 1, 1)
+    band:SetPoint("TOPLEFT", x - 2, y + 3)
+    band:SetSize(w + 4, 21)
+    if band.SetGradient and CreateColor then
+        band:SetGradient("HORIZONTAL", CreateColor(.55, .38, .08, .45), CreateColor(.1, .07, .02, 0))
+    else
+        band:SetVertexColor(.4, .28, .06, .3)
+    end
+    local mark = parent:CreateTexture(nil, "ARTWORK")
+    mark:SetColorTexture(1, .82, .1, 1)
+    mark:SetPoint("TOPLEFT", x - 2, y + 3)
+    mark:SetSize(3, 21)
+    local f = Font(parent, "GameFontNormal", text, 1, .82, 0)
+    f:SetPoint("TOPLEFT", x + 8, y)
+    if f.SetShadowOffset then f:SetShadowOffset(1, -1) end
     local line = parent:CreateTexture(nil, "ARTWORK")
-    line:SetColorTexture(sr, sg, sb, .3)
-    line:SetSize(width or 300, 1)
-    line:SetPoint("TOPLEFT", x, y - 16)
+    line:SetColorTexture(1, 1, 1, 1)
+    line:SetSize(w, 1)
+    line:SetPoint("TOPLEFT", x, y - 18)
+    if line.SetGradient and CreateColor then
+        line:SetGradient("HORIZONTAL", CreateColor(1, .82, .2, .7), CreateColor(1, .82, .2, 0))
+    else
+        line:SetVertexColor(1, .82, .2, .35)
+    end
     return f
 end
 
@@ -6831,7 +6851,7 @@ function G.Build()
     local th = addon.Theme()
     p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", unpack(th.title))
     p.title:SetPoint("TOPLEFT", 60, -11)
-    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.7", unpack(th.sub))
+    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.8", unpack(th.sub))
     p.subtitle:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
     local close = CreateFrame("Button", nil, head)
     close:SetSize(32, 32)

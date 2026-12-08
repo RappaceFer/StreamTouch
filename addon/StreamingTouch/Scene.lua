@@ -1104,10 +1104,9 @@ function Sc.BuildSettings(page, G)
     Toggle("session", "XP par heure (menu rond)", 256, -322, 260, "Interface\\Icons\\INV_Misc_PocketWatch_01")
     Toggle("guideTop", "Guide en haut", 522, -322, 146, "Interface\\Icons\\INV_Misc_Book_09")
 
-    Section(s, "Thème de l'interface", 0, -362, 668)
     s.themes = {}
     local x = 0
-    for _, key in ipairs({"velours", "classique"}) do
+    for _, key in ipairs({}) do
         local t = addon.THEMES[key]
         local b = Pill(s, 140, 30, t.name, function()
             DB().theme = key
@@ -1118,12 +1117,6 @@ function Sc.BuildSettings(page, G)
         s.themes[#s.themes + 1] = b
         x = x + 146
     end
-    s.reload = Pill(s, 210, 30, "Recharger pour voir", function() if ReloadUI then ReloadUI() end end, "Interface\\Icons\\Spell_Holy_Resurrection")
-    s.reload:SetPoint("TOPLEFT", 300, -384)
-    s.themeHelp = Font(s, "GameFontHighlightSmall", "Le thème change les menus, les boutons et cette fenêtre (après « Recharger »).")
-    s.themeHelp:SetPoint("TOPLEFT", 0, -420)
-    s.themeHelp:SetWidth(660)
-    s.themeHelp:SetJustifyH("LEFT")
 end
 
 function Sc.RefreshSettings(page)
