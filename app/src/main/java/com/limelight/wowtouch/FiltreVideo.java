@@ -477,6 +477,7 @@ public final class FiltreVideo {
     // 1.1.7 : mode batterie. Pas branché : 60 images/s au plus, mesures une image sur quatre, pas de réseau IA
     // (la Super Résolution Snapdragon le remplace). Batterie à 20 % ou moins : en plus sans halo ni clarté.
     private boolean surBatterie;
+    private long batterieVue;
     private int niveauBatterie = 100;
     private long chaleurVue, dernierDessin;
     public static volatile String etatChaleur;
@@ -666,12 +667,15 @@ public final class FiltreVideo {
                 float deg = Appareil.temperature(appli);
                 if (!Float.isNaN(deg)) t = Math.max(t, deg >= 43f ? 3 : deg >= 39f ? 2 : t);
                 chaleur = t;
-                surBatterie = !Appareil.enCharge(appli);
-                niveauBatterie = Appareil.batterie(appli);
+                if (maintenant - batterieVue > 10_000_000_000L) {
+                    batterieVue = maintenant;
+                    surBatterie = !Appareil.enCharge(appli);
+                    niveauBatterie = Appareil.batterie(appli);
+                }
                 etatChaleur = t >= 3 ? "frais fort" : t >= 2 ? "frais" : surBatterie ? "économie batterie" : null;
             }
             // Tiède ou plus : on n'affiche pas plus de 60 images par seconde (le décodeur suit, l'écran souffle).
-            if ((chaleur >= 2 || surBatterie) && maintenant - dernierDessin < 15_500_000L) return;
+            if ((chaleur >= 2 || surBatterie) && maintenant - dernierDessin < 11_000_000L) return;
             dernierDessin = maintenant;
             image++;
             texture.getTransformMatrix(matrice);
