@@ -1084,13 +1084,12 @@ function Sc.BuildSettings(page, G)
 
     Section(s, "Écran", 0, -228, 668)
     Toggle("under", "Fenêtres du jeu devant l'arc", 0, -250, 250, "Interface\\Icons\\INV_Misc_Book_09")
-    Toggle("bags", "Sacs décalés", 256, -250, 150, "Interface\\Icons\\INV_Misc_Bag_08")
     s.ringCenter = Pill(s, 250, 30, "Menu rond au centre", function()
         local db = DB()
         db.ringAtKey = not db.ringAtKey or nil
         Refresh()
     end, "Interface\\Icons\\INV_Misc_Gem_Variety_01")
-    s.ringCenter:SetPoint("TOPLEFT", 412, -250)
+    s.ringCenter:SetPoint("TOPLEFT", 256, -250)
 
     s.sac = Pill(s, 250, 30, "Sac tactile", function()
         local db = DB()
@@ -1309,5 +1308,15 @@ do
     f:SetScript("OnEvent", function()
         if not SetCVar then return end
         if not pcall(SetCVar, "cameraDistanceMaxZoomFactor", "2.6") then pcall(SetCVar, "cameraDistanceMaxZoomFactor", "2") end
+    end)
+end
+
+-- 3.0.9 : « Sacs décalés » n'existe plus : le réglage reste coupé.
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function()
+        local ok, c = pcall(Sc.Config)
+        if ok and type(c) == "table" then c.bags = false end
     end)
 end

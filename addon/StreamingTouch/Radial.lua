@@ -6851,7 +6851,7 @@ function G.Build()
     local th = addon.Theme()
     p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", unpack(th.title))
     p.title:SetPoint("TOPLEFT", 60, -11)
-    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.8", unpack(th.sub))
+    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.9", unpack(th.sub))
     p.subtitle:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
     local close = CreateFrame("Button", nil, head)
     close:SetSize(32, 32)
@@ -7946,7 +7946,21 @@ do
             for _, s in ipairs({z.from, z.to}) do
                 if s then s:Hide() if s.minus then s.minus:Hide() end if s.plus then s.plus:Hide() end end
             end
-            Compact(z, {{-120, 56}, {-278, 96}})
+            local function At(o, x, y) if o then o:ClearAllPoints() o:SetPoint("TOPLEFT", z, "TOPLEFT", x, y) end end
+            local function Named(txt)
+                for _, o in ipairs({z:GetChildren()}) do
+                    local s = o.text and o.text.GetText and o.text:GetText()
+                    if s == txt then return o end
+                end
+            end
+            At(z.free, 0, -30)
+            At(Named("Modifier les sorts"), 0, -84)
+            if z.size and z.size.minus then At(z.size.minus, 330, -84) end
+            At(Named("Remettre à sa place"), 0, -134)
+            At(z.calib, 0, -184)
+            if z.gapLabel then At(z.gapLabel, 270, -193) end
+            if z.gap and z.gap.minus then At(z.gap.minus, 330, -184) end
+            At(z.move, 0, -234)
         end
         local a = p.pages[1]
         if a then
