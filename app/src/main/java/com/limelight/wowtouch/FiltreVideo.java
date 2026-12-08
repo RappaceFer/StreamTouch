@@ -474,6 +474,10 @@ public final class FiltreVideo {
     // halo / exposition mesurés une image sur deux. Chaud : en plus, sans halo ni clarté (couleurs gardées).
     private Context appli;
     private int chaleur = -1, image;
+    // 1.1.7 : mode batterie. Pas branché : 60 images/s au plus, mesures une image sur quatre, pas de réseau IA
+    // (la Super Résolution Snapdragon le remplace). Batterie à 20 % ou moins : en plus sans halo ni clarté.
+    private boolean surBatterie;
+    private int niveauBatterie = 100;
     private long chaleurVue, dernierDessin;
     public static volatile String etatChaleur;
     // 1.3.3 : le halo des lumières vives.
@@ -662,10 +666,12 @@ public final class FiltreVideo {
                 float deg = Appareil.temperature(appli);
                 if (!Float.isNaN(deg)) t = Math.max(t, deg >= 43f ? 3 : deg >= 39f ? 2 : t);
                 chaleur = t;
-                etatChaleur = t >= 3 ? "frais fort" : t >= 2 ? "frais" : null;
+                surBatterie = !Appareil.enCharge(appli);
+                niveauBatterie = Appareil.batterie(appli);
+                etatChaleur = t >= 3 ? "frais fort" : t >= 2 ? "frais" : surBatterie ? "économie batterie" : null;
             }
             // Tiède ou plus : on n'affiche pas plus de 60 images par seconde (le décodeur suit, l'écran souffle).
-            if (chaleur >= 2 && maintenant - dernierDessin < 15_500_000L) return;
+            if ((chaleur >= 2 || surBatterie) && maintenant - dernierDessin < 15_500_000L) return;
             dernierDessin = maintenant;
             image++;
             texture.getTransformMatrix(matrice);
@@ -675,12 +681,13 @@ public final class FiltreVideo {
             int ecranL = taille[0], ecranH = taille[1];
             // Super Résolution seulement si l'écran est vraiment plus grand que le stream.
             boolean sr = programmeSR != 0 && (ecranL > largeur * 1.02f || ecranH > hauteur * 1.02f);
-            boolean ia = sr && reseau != null;
+            boolean ia = sr && reseau != null && !surBatterie;
             String etat = sr ? (ia ? "IA " + reseau.nom + " · " : "") + largeur + "×" + hauteur + " → " + ecranL + "×" + ecranH : null;
             if (etat == null ? etatSR != null : !etat.equals(etatSR)) etatSR = etat;
 
-            float m = moyPrete && chaleur < 3 ? magie : 0f;
-            boolean mesure = chaleur < 2 || (image & 1) == 0;
+            boolean faible = surBatterie && niveauBatterie >= 0 && niveauBatterie <= 20;
+            float m = moyPrete && chaleur < 3 && !faible ? magie : 0f;
+            boolean mesure = surBatterie ? (image & 3) == 0 : chaleur < 2 || (image & 1) == 0;
             if (m > 0f && mesure) mesurerMoy();
             if (m > 0f && eclatPret && mesure) mesurerEclat();
             // Passe 1 : couleurs, anti-bandes, netteté. Vers l'image intermédiaire si on agrandit ensuite.

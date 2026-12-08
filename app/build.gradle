@@ -11,7 +11,7 @@ android {
         minSdk 26
         targetSdk 36
 
-        versionName "1.1.6"
+        versionName "1.1.7"
         versionCode = 348
 
         // Generate native debug symbols to allow Google Play to symbolicate our native crashes
@@ -65,8 +65,8 @@ android {
 
             applicationId "org.rappace.streamtouch"
             dimension "root"
-            versionName "1.1.6"
-            versionCode 380
+            versionName "1.1.7"
+            versionCode 381
             buildConfigField "boolean", "ROOT_BUILD", "false"
         }
     }

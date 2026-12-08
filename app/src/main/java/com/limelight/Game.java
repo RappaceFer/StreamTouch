@@ -314,6 +314,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         } catch (Exception ignore) {
             // Sans information sur la chaleur, rien ne change.
         }
+        // Streaming Touch 1.1.7 : pas branché : 60 images par seconde (moitié moins de décodage et d'écran).
+        try {
+            if (prefConfig.fps > 60 && !com.limelight.wowtouch.Appareil.enCharge(this)) {
+                prefConfig.fps = 60;
+                Toast.makeText(this, "Sur batterie : 60 images par seconde pour économiser.", Toast.LENGTH_LONG).show();
+            }
+        } catch (Exception ignore) {
+            // Sans information sur la batterie, rien ne change.
+        }
         tombstonePrefs = Game.this.getSharedPreferences("DecoderTombstone", 0);
 
         // Enter landscape unless we're on a square screen
