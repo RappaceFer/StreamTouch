@@ -1834,15 +1834,64 @@ do
                 local list = {}
                 for _, n in ipairs(names) do if _G[n] then list[#list + 1] = _G[n] end end
                 if #list == 0 and _G[FRAMES[key]] then Find(_G[FRAMES[key]], 0, list) end
-                for _, icon in ipairs(list) do
-                    pcall(function()
-                        icon:ClearAllPoints()
-                        icon:SetPoint("BOTTOM", p, "TOP", 0, -6)
-                        if icon.SetDrawLayer then icon:SetDrawLayer("OVERLAY", 7) end
-                    end)
-                end
+                -- 3.0.11 : l'icône du jeu est cachée ; on pose la nôtre, centrée au-dessus de notre cadre.
+                for _, icon in ipairs(list) do pcall(icon.SetAlpha, icon, 0) end
+                addon.JcJIcone(key, p)
             end
         end
+    end
+    local icons = {}
+    local function Atlas(tex, unit)
+        local ffa = false
+        pcall(function() ffa = UnitIsPVPFreeForAll(unit) == true end)
+        local faction = UnitFactionGroup and UnitFactionGroup(unit)
+        local atlas = ffa and "UI-HUD-UnitFrame-Player-PVP-FFAIcon"
+            or faction == "Horde" and "UI-HUD-UnitFrame-Player-PVP-HordeIcon"
+            or "UI-HUD-UnitFrame-Player-PVP-AllianceIcon"
+        local ok = tex.SetAtlas and pcall(tex.SetAtlas, tex, atlas, false)
+        if not ok then
+            tex:SetTexture(ffa and "Interface\\TargetingFrame\\UI-PVP-FFA"
+                or faction == "Horde" and "Interface\\TargetingFrame\\UI-PVP-Horde" or "Interface\\TargetingFrame\\UI-PVP-Alliance")
+            tex:SetTexCoord(0, .62, 0, .62)
+        end
+    end
+    function addon.JcJIcone(unit, plate)
+        local f = icons[unit]
+        if not f then
+            f = CreateFrame("Frame", nil, plate)
+            f.stOurs = true
+            f:SetSize(34, 38)
+            f.tex = f:CreateTexture(nil, "OVERLAY", nil, 7)
+            f.tex:SetAllPoints()
+            icons[unit] = f
+        end
+        f:SetParent(plate)
+        f:SetFrameLevel(plate:GetFrameLevel() + 20)
+        f:ClearAllPoints()
+        f:SetPoint("BOTTOM", plate, "TOP", 0, -8)
+        if not UnitExists(unit) then f:Hide() return end
+        Atlas(f.tex, unit)
+        local ok, pvp = pcall(UnitIsPVP, unit)
+        local ok2, ffa = pcall(UnitIsPVPFreeForAll, unit)
+        if not ok then f:Hide() return end
+        if issecretvalue and (issecretvalue(pvp) or issecretvalue(ffa)) then
+            f:Show()
+            if f.SetAlphaFromBoolean then pcall(f.SetAlphaFromBoolean, f, pvp, 1, 0) end
+            return
+        end
+        f:SetAlpha(1)
+        f:SetShown(pvp or (ok2 and ffa) or false)
+    end
+    do
+        local ev = CreateFrame("Frame")
+        for _, e in ipairs({"PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UNIT_FACTION", "PLAYER_FLAGS_CHANGED",
+            "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA"}) do pcall(ev.RegisterEvent, ev, e) end
+        ev:SetScript("OnEvent", function()
+            local plates = addon.plaques or {}
+            for unit in pairs(PVP) do
+                if plates[unit] then pcall(addon.JcJIcone, unit, plates[unit]) end
+            end
+        end)
     end
 
     -- Points de combo.
