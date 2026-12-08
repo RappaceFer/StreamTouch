@@ -549,25 +549,50 @@ function K.BankTabs(w, gridH)
     f.slotsTitle:SetPoint("TOPLEFT", K.PAD, top)
     f.slotsRow:ClearAllPoints()
     f.slotsRow:SetPoint("TOPLEFT", K.PAD, top - 20)
+    -- 3.0.16 : les onglets comme la rangée « Sacs équipés » : case, icône, nombre de places, nom au toucher.
     f.tabIcons = f.tabIcons or {}
     local ok, data = pcall(C_Bank.FetchPurchasedBankTabData, bt)
     data = ok and type(data) == "table" and data or {}
+    local first = (Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1) or 6
     for i = 1, math.max(#data, #f.tabIcons) do
-        local t = f.tabIcons[i]
-        if not t and data[i] then
-            t = f.slotsRow:CreateTexture(nil, "ARTWORK")
-            t:SetSize(40, 40)
-            t:SetTexCoord(.07, .93, .07, .93)
-            f.tabIcons[i] = t
+        local b = f.tabIcons[i]
+        if not b and data[i] then
+            b = CreateFrame("Button", nil, f.slotsRow)
+            b:SetSize(42, 42)
+            b.bg = b:CreateTexture(nil, "BACKGROUND")
+            b.bg:SetAllPoints()
+            b.bg:SetTexture("Interface\\Buttons\\UI-EmptySlot-Disabled")
+            b.bg:SetTexCoord(.15, .85, .15, .85)
+            b.icon = b:CreateTexture(nil, "ARTWORK")
+            b.icon:SetPoint("TOPLEFT", 3, -3)
+            b.icon:SetPoint("BOTTOMRIGHT", -3, 3)
+            b.icon:SetTexCoord(.07, .93, .07, .93)
+            b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+            b.count:SetPoint("BOTTOMRIGHT", -2, 2)
+            b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+            b:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText(self.name or "Onglet")
+                if self.slots then GameTooltip:AddLine(self.slots .. " places", 1, 1, 1) end
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            f.tabIcons[i] = b
         end
-        if t then
-            if data[i] then
-                t:ClearAllPoints()
-                t:SetPoint("LEFT", f.slotsRow, "LEFT", (i - 1) * 46, 0)
-                t:SetTexture(data[i].icon or "Interface\\Icons\\INV_Misc_Bag_08")
-                t:Show()
+        if b then
+            local d = data[i]
+            if d then
+                b:ClearAllPoints()
+                b:SetPoint("LEFT", f.slotsRow, "LEFT", (i - 1) * 50, 0)
+                b.icon:SetTexture(d.icon or "Interface\\Icons\\INV_Misc_Bag_08")
+                b.name = d.name
+                local bag = d.ID or (first + i - 1)
+                local okN, n = pcall((C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots, bag)
+                b.slots = okN and n or nil
+                b.count:SetText(b.slots and b.slots > 0 and b.slots or "")
+                b:Show()
             else
-                t:Hide()
+                b:Hide()
             end
         end
     end
@@ -577,7 +602,7 @@ function K.BankTabs(w, gridH)
         full = ok2 and v and true or false
     end
     f.buy:ClearAllPoints()
-    f.buy:SetPoint("TOPLEFT", K.PAD + #data * 46 + 12, top - 22)
+    f.buy:SetPoint("TOPLEFT", K.PAD + #data * 50 + 12, top - 22)
     f.buyCost:ClearAllPoints()
     f.buyCost:SetPoint("LEFT", f.buy, "RIGHT", 10, 0)
     local nextTab
