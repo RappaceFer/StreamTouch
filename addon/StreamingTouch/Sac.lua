@@ -485,7 +485,7 @@ function W:Layout()
     local gridW = cols * step - K.GAP
     self.grid:SetSize(gridW, rows * step)
     local width = math.max(gridW, f.tabsWidth or 0) + K.PAD * 2
-    local extra = (self.kind == "bank") and K.BankSlots(self, rows * step) or 0
+    local extra = (self.kind == "bank") and K.BankSlots(self, rows * step) or K.BagSlots(self, rows * step)
     f:SetSize(width, 110 + rows * step + K.PAD + extra)
     f.empty:SetText(n == 0 and "Rien ici." or "")
     -- Toujours entière à l'écran ; chez le banquier, chacune tient dans une moitié.
@@ -1324,58 +1324,137 @@ end)
 SLASH_STREAMINGTOUCHDIVERS1 = "/stdivers"
 SlashCmdList.STREAMINGTOUCHDIVERS = function() P.Open() end
 
--- 3.0.14 : les emplacements de sacs (ceux du jeu) dans le bandeau de notre fenêtre, à côté du titre :
--- on y glisse un nouveau sac pour l'équiper, ou on retire un sac. Ils retournent chez le jeu à la fermeture.
-do
-    local NAMES = {"CharacterBag0Slot", "CharacterBag1Slot", "CharacterBag2Slot", "CharacterBag3Slot",
-        "CharacterReagentBag0Slot"}
-    local function Home()
-        if InCombatLockdown() then return end
-        for _, n in ipairs(NAMES) do
-            local b = _G[n]
-            if b and b.stHome then
-                pcall(function()
-                    b:SetParent(b.stHome[1])
-                    b:ClearAllPoints()
-                    if b.stHome[2][1] then b:SetPoint(unpack(b.stHome[2])) end
-                    b:SetScale(b.stHome[3] or 1)
-                end)
-                b.stHome = nil
-            end
-        end
+-- 3.0.15 : « Sacs équipés », une rangée à nous en bas de la fenêtre Sacs. On y lâche un nouveau sac : il va
+-- dans un emplacement libre, sinon il remplace le plus petit sac (s'il est plus grand que lui). Toucher un
+-- sac équipé le prend au doigt (pour le ranger dans une case ou l'échanger).
+local function InvID(bag)
+    if C_Container and C_Container.ContainerIDToInventoryID then
+        local ok, id = pcall(C_Container.ContainerIDToInventoryID, bag)
+        if ok then return id end
     end
-    local function Place()
-        local w = K.bags
-        local f = w and w.frame
-        if not f or not f.sort or not f:IsShown() or InCombatLockdown() then return end
-        local head = f.sort:GetParent()
-        local x = 330
-        for _, n in ipairs(NAMES) do
-            local b = _G[n]
-            if b then
-                pcall(function()
-                    if not b.stHome then b.stHome = {b:GetParent(), {b:GetPoint(1)}, b:GetScale()} end
-                    b:SetParent(head)
-                    b:SetScale(1.15)
-                    b:ClearAllPoints()
-                    b:SetPoint("LEFT", head, "LEFT", x / 1.15, 0)
-                    b:SetFrameLevel(head:GetFrameLevel() + 5)
-                    b:Show()
-                    x = x + (b:GetWidth() * 1.15) + 8
-                end)
-            end
-        end
-    end
-    local function Hook()
-        local f = K.bags and K.bags.frame
-        if f and not f.stSlotsHook then
-            f.stSlotsHook = true
-            f:HookScript("OnShow", function() C_Timer.After(0, function() pcall(Place) end) end)
-            f:HookScript("OnHide", Home)
-        end
-        pcall(Place)
-    end
-    if K.bags then hooksecurefunc(K.bags, "Layout", Hook) end
-    C_Timer.After(2, Hook)
+    return ContainerIDToInventoryID and ContainerIDToInventoryID(bag)
 end
-
+local function BagSize(bag)
+    local f = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
+    local ok, n = pcall(f, bag)
+    return ok and n or 0
+end
+local function LinkSlots(link)
+    if not link or not C_TooltipInfo or not C_TooltipInfo.GetHyperlink then return nil end
+    local ok, data = pcall(C_TooltipInfo.GetHyperlink, link)
+    if not ok or not data or not data.lines then return nil end
+    for _, line in ipairs(data.lines) do
+        local s = line.leftText
+        if type(s) == "string" and not (issecretvalue and issecretvalue(s)) then
+            local n = s:match("(%d+)%s*[Ee]mplacement") or s:match("(%d+) [Ss]lot")
+            if n then return tonumber(n) end
+        end
+    end
+end
+local BAGS = {1, 2, 3, 4}
+function K.EquipBag(wanted)
+    if InCombatLockdown() or not GetCursorInfo then return end
+    local kind, itemID, link = GetCursorInfo()
+    if kind ~= "item" then return end
+    local reagent = (NUM_BAG_SLOTS or 4) + 1
+    if wanted == reagent then
+        local inv = InvID(reagent)
+        if inv then PutItemInBag(inv) end
+        return
+    end
+    local size = LinkSlots(link)
+    local target
+    for _, bag in ipairs(BAGS) do
+        if BagSize(bag) == 0 then target = bag break end
+    end
+    if not target then
+        local small, smallSize
+        for _, bag in ipairs(BAGS) do
+            local n = BagSize(bag)
+            if not smallSize or n < smallSize then small, smallSize = bag, n end
+        end
+        if size and smallSize and size <= smallSize then
+            if addon.Note then addon.Note("ce sac (" .. size .. " places) n'est pas plus grand que tes sacs.") end
+            return
+        end
+        target = small
+    end
+    local inv = target and InvID(target)
+    if inv then PutItemInBag(inv) end
+end
+function K.BagSlots(w, gridH)
+    local f = w.frame
+    if not f then return 0 end
+    if not f.equip then
+        f.equip = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f.equip:SetText("Sacs équipés")
+        f.equip:SetShadowOffset(1, -1)
+        f.equipRow = CreateFrame("Frame", nil, f)
+        f.equipRow:SetSize(10, 44)
+        f.equipBtns = {}
+        local reagent = (NUM_BAG_SLOTS or 4) + 1
+        for i, bag in ipairs({1, 2, 3, 4, reagent}) do
+            local b = CreateFrame("Button", nil, f.equipRow)
+            b:SetSize(42, 42)
+            b:SetPoint("LEFT", (i - 1) * 50 + (i == 5 and 14 or 0), 0)
+            b.bag = bag
+            b.bg = b:CreateTexture(nil, "BACKGROUND")
+            b.bg:SetAllPoints()
+            b.bg:SetTexture("Interface\\Buttons\\UI-EmptySlot-Disabled")
+            b.bg:SetTexCoord(.15, .85, .15, .85)
+            b.icon = b:CreateTexture(nil, "ARTWORK")
+            b.icon:SetPoint("TOPLEFT", 3, -3)
+            b.icon:SetPoint("BOTTOMRIGHT", -3, 3)
+            b.icon:SetTexCoord(.07, .93, .07, .93)
+            b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+            b.count:SetPoint("BOTTOMRIGHT", -2, 2)
+            b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+            b:RegisterForDrag("LeftButton")
+            b:SetScript("OnReceiveDrag", function(self) K.EquipBag(self.bag) end)
+            b:SetScript("OnClick", function(self)
+                if InCombatLockdown() then return end
+                if GetCursorInfo and GetCursorInfo() then K.EquipBag(self.bag)
+                else
+                    local inv = InvID(self.bag)
+                    if inv and PickupBagFromSlot then PickupBagFromSlot(inv) end
+                end
+            end)
+            b:SetScript("OnDragStart", function(self)
+                local inv = InvID(self.bag)
+                if inv and PickupBagFromSlot and not InCombatLockdown() then PickupBagFromSlot(inv) end
+            end)
+            b:SetScript("OnEnter", function(self)
+                local inv = InvID(self.bag)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                if inv and GetInventoryItemTexture("player", inv) then GameTooltip:SetInventoryItem("player", inv)
+                else GameTooltip:SetText(self.bag == reagent and "Sac de composants : vide" or "Emplacement de sac vide") end
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            f.equipBtns[i] = b
+        end
+    end
+    local top = -110 - gridH - 10
+    f.equip:ClearAllPoints()
+    f.equip:SetPoint("TOPLEFT", K.PAD, top)
+    f.equipRow:ClearAllPoints()
+    f.equipRow:SetPoint("TOPLEFT", K.PAD, top - 20)
+    for _, b in ipairs(f.equipBtns) do
+        local inv = InvID(b.bag)
+        local tex = inv and GetInventoryItemTexture("player", inv)
+        b.icon:SetTexture(tex)
+        b.icon:SetShown(tex ~= nil)
+        local n = tex and BagSize(b.bag) or 0
+        b.count:SetText(n > 0 and n or "")
+    end
+    return 72
+end
+do
+    local ev = CreateFrame("Frame")
+    pcall(ev.RegisterEvent, ev, "BAG_CONTAINER_UPDATE")
+    pcall(ev.RegisterEvent, ev, "PLAYER_EQUIPMENT_CHANGED")
+    ev:SetScript("OnEvent", function()
+        local w = K.bags
+        if w and w.frame and w.frame:IsShown() and not InCombatLockdown() then C_Timer.After(.1, function() pcall(w.Layout, w) end) end
+    end)
+end
