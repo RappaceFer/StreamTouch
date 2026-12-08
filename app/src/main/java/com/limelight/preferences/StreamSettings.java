@@ -545,8 +545,8 @@ public class StreamSettings extends Activity {
 
             if (!PreferenceConfiguration.readPreferences(this.getActivity()).unlockFps) {
                 // We give some extra room in case the FPS is rounded down
-                if (maxSupportedFps < 78) {
-                    removeValue(PreferenceConfiguration.FPS_PREF_STRING, "80", new Runnable() {
+                if (maxSupportedFps < 88) {
+                    removeValue(PreferenceConfiguration.FPS_PREF_STRING, "90", new Runnable() {
                         @Override
                         public void run() {
                             SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(SettingsFragment.this.getActivity());
@@ -557,7 +557,7 @@ public class StreamSettings extends Activity {
                 }
                 // Never remove 30 FPS or 60 FPS
             }
-            // Streaming Touch 1.1.9 : pas d'entrée native (120) : 80 au plus.
+            // Streaming Touch 1.1.10 : pas d'entrée native (120) : 90 au plus.
 
             // Android L introduces the drop duplicate behavior of releaseOutputBuffer()
             // that the unlock FPS option relies on to not massively increase latency.

@@ -573,10 +573,10 @@ public class PreferenceConfiguration {
             config.width = PreferenceConfiguration.getWidthFromResolutionString(resStr);
             config.height = PreferenceConfiguration.getHeightFromResolutionString(resStr);
             config.fps = Integer.parseInt(prefs.getString(FPS_PREF_STRING, PreferenceConfiguration.DEFAULT_FPS));
-        // Streaming Touch 1.1.9 : 80 images par seconde au plus (presque pareil à l'œil, bien moins de batterie).
-        if (config.fps > 80) {
-            config.fps = 80;
-            prefs.edit().putString(FPS_PREF_STRING, "80").apply();
+        // Streaming Touch 1.1.10 : 90 images par seconde au plus (l'écran virtuel du PC ne fait pas 80 Hz).
+        if (config.fps > 90 || config.fps == 80) {
+            config.fps = 90;
+            prefs.edit().putString(FPS_PREF_STRING, "90").apply();
         }
         }
 

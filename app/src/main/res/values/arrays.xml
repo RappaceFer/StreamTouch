@@ -24,12 +24,12 @@
     <string-array name="fps_names">
         <item>@string/fps_30</item>
         <item>@string/fps_60</item>
-        <item>@string/fps_80</item>
+        <item>@string/fps_90</item>
     </string-array>
     <string-array name="fps_values" translatable="false">
         <item>30</item>
         <item>60</item>
-        <item>80</item>
+        <item>90</item>
     </string-array>
 
     <string-array name="audio_config_names">
