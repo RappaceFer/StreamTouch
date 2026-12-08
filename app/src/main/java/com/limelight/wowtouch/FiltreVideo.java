@@ -675,7 +675,7 @@ public final class FiltreVideo {
                 etatChaleur = t >= 3 ? "frais fort" : t >= 2 ? "frais" : surBatterie ? "économie batterie" : null;
             }
             // Tiède ou plus : on n'affiche pas plus de 60 images par seconde (le décodeur suit, l'écran souffle).
-            if ((chaleur >= 2 || surBatterie) && maintenant - dernierDessin < 11_000_000L) return;
+            if (chaleur >= 2 && maintenant - dernierDessin < 15_000_000L) return;
             dernierDessin = maintenant;
             image++;
             texture.getTransformMatrix(matrice);

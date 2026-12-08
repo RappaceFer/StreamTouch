@@ -280,6 +280,7 @@
     <string name="fps_30">30 FPS</string>
     <string name="fps_60">60 FPS</string>
     <string name="fps_90">90 FPS</string>
+    <string name="fps_80">80 FPS</string>
     <string name="fps_120">120 FPS</string>
 
     <string name="audioconf_stereo">Stereo</string>
