@@ -1903,8 +1903,37 @@ do
         local ev = CreateFrame("Frame")
         for _, e in ipairs({"PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UNIT_FACTION", "PLAYER_FLAGS_CHANGED",
             "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA"}) do pcall(ev.RegisterEvent, ev, e) end
+        -- 3.0.13 : le compte à rebours JcJ du jeu (« 3 m ») se range à droite de notre icône.
+        local function Timers(frame, depth, out)
+            if not frame or depth > 6 then return out end
+            for _, r in ipairs({frame:GetRegions()}) do
+                if r.GetObjectType and r:GetObjectType() == "FontString" then
+                    local ok, name = pcall(r.GetDebugName, r)
+                    if ok and type(name) == "string" and not (issecretvalue and issecretvalue(name))
+                        and name:upper():find("PVPTIMER") then out[#out + 1] = r end
+                end
+            end
+            for _, c in ipairs({frame:GetChildren()}) do if not c.stOurs then Timers(c, depth + 1, out) end end
+            return out
+        end
+        function addon.JcJTemps()
+            local icon = icons.player
+            if not icon then return end
+            local list = {}
+            if _G.PlayerPVPTimerText then list[1] = _G.PlayerPVPTimerText end
+            Timers(_G.PlayerFrame, 0, list)
+            for _, fs in ipairs(list) do
+                pcall(function()
+                    fs:SetParent(icon)
+                    fs:ClearAllPoints()
+                    fs:SetPoint("LEFT", icon, "RIGHT", 2, -4)
+                    fs:SetDrawLayer("OVERLAY", 7)
+                end)
+            end
+        end
         ev:SetScript("OnEvent", function()
             pcall(addon.PlacerJcJ)
+            C_Timer.After(0, function() pcall(addon.JcJTemps) end)
             local plates = addon.plaques or {}
             for unit in pairs(PVP) do
                 if plates[unit] then pcall(addon.JcJIcone, unit, plates[unit]) end
