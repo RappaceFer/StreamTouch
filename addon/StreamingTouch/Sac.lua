@@ -309,14 +309,20 @@ function W:Build()
     head:EnableMouse(true)
     head:RegisterForDrag("LeftButton")
     local win = self
-    head:SetScript("OnDragStart", function() if not InCombatLockdown() then f:StartMoving() end end)
-    head:SetScript("OnDragStop", function()
+    local function DragStart() if not InCombatLockdown() then f:StartMoving() end end
+    local function DragStop()
         f:StopMovingOrSizing()
         f:SetUserPlaced(false)
         local x, y = f:GetCenter()
-        if x then DB()[bank and "banquePos" or "sacPos"] = {x = x, y = y} end
+        local key = bank and "banquePos" or (K.bankOpen and "sacBanquePos" or "sacPos")
+        if x then DB()[key] = {x = x, y = y} end
         win.moved = true
-    end)
+    end
+    head:SetScript("OnDragStart", DragStart)
+    head:SetScript("OnDragStop", DragStop)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", DragStart)
+    f:SetScript("OnDragStop", DragStop)
     RoundBox(head, "BACKGROUND", 0, 16, 0):SetColor(unpack(GLASS.head))
     local logo = head:CreateTexture(nil, "ARTWORK")
     logo:SetTexture(bank and "Interface\\Icons\\INV_Misc_Bag_10_Blue" or "Interface\\Icons\\INV_Misc_Bag_08")
@@ -417,6 +423,11 @@ end
 function W:Place()
     local f = self.frame
     f:ClearAllPoints()
+    local moved = DB()[self.kind == "bank" and "banquePos" or (K.bankOpen and "sacBanquePos" or "sacPos")]
+    if K.bankOpen and moved then
+        f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", moved.x, moved.y)
+        return
+    end
     if K.bankOpen then
         if self.kind == "bank" then f:SetPoint("RIGHT", UIParent, "CENTER", -8 / f:GetScale(), 10)
         else f:SetPoint("LEFT", UIParent, "CENTER", 8 / f:GetScale(), 10) end
@@ -774,7 +785,7 @@ SlashCmdList.STREAMINGTOUCHSAC = function(arg)
         DB().sacOff = nil
         Say("sac tactile activé.")
     elseif arg:find("reset") then
-        DB().sacPos, DB().banquePos = nil, nil
+        DB().sacPos, DB().banquePos, DB().sacBanquePos = nil, nil, nil
         if not InCombatLockdown() then bags:Layout() bankWin:Layout() end
         Say("sac et banque remis au centre.")
     else
