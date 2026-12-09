@@ -28,7 +28,7 @@ import java.util.Map;
  * ceux de res/raw/st_reglages_defaut.json s'il existe (une appli déjà réglée garde les siens).
  */
 final class ReglagesPartage {
-    private static final String STYLES = "wowtouch_button_styles", FAIT = "touch_defaults_v2";
+    private static final String STYLES = "wowtouch_button_styles", FAIT = "touch_defaults_v3";
 
     private ReglagesPartage() {}
 
@@ -106,6 +106,7 @@ final class ReglagesPartage {
         }
         if (!c.getSharedPreferences(STYLES, Context.MODE_PRIVATE).getAll().isEmpty()) dejaRegle = true;
         int id = c.getResources().getIdentifier("st_reglages_defaut", "raw", c.getPackageName());
+        dejaRegle = false;
         if (!dejaRegle && id != 0) {
             try (InputStream in = c.getResources().openRawResource(id)) {
                 java.io.ByteArrayOutputStream lu = new java.io.ByteArrayOutputStream();
@@ -114,6 +115,9 @@ final class ReglagesPartage {
                 JSONObject tout = new JSONObject(lu.toString("UTF-8"));
                 ecrire(prefs, tout.getJSONObject("general"));
                 ecrire(c.getSharedPreferences(STYLES, Context.MODE_PRIVATE), tout.getJSONObject("boutons"));
+                SharedPreferences.Editor ed = prefs.edit();
+                for (String cle : prefs.getAll().keySet()) if (cle.startsWith("tab_")) ed.remove(cle);
+                ed.apply();
             } catch (Exception ignore) {
                 // Fichier abîmé : on garde les réglages de base de l'appli.
             }
