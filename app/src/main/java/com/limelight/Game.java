@@ -304,6 +304,19 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         } catch (Exception ignore) {
             ecranIA = null;
         }
+        // Streaming Touch 1.1.15 : écran 3:2 (Xiaomi Pad 8, 3200×2136) : l'écran virtuel du PC ne connaît pas cette
+        // définition. On demande 2400×1600 (même forme, plein écran), ou 1200×800 en mode IA.
+        try {
+            int w = prefConfig.width, h = prefConfig.height;
+            float forme = h > 0 ? (float) Math.max(w, h) / Math.min(w, h) : 0f;
+            if (forme > 1.45f && forme < 1.55f && Math.max(w, h) > 1300) {
+                boolean ia = ecranIA != null;
+                prefConfig.width = ia ? 1200 : 2400;
+                prefConfig.height = ia ? 800 : 1600;
+            }
+        } catch (Exception ignore) {
+            // Rien ne change.
+        }
         // Streaming Touch 1.2 : téléphone chaud au lancement : 30 images par seconde pour le soulager.
         try {
             if (com.limelight.wowtouch.TouchConfig.limiteChaleur(this) && com.limelight.wowtouch.Appareil.chaud(this)
