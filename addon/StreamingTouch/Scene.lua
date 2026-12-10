@@ -1351,6 +1351,8 @@ do
     local PLUS = {
         graphicsComputeEffects = "3", graphicsShadowQuality = "3", graphicsSSAO = "3", sunShafts = "2",
         weatherDensity = "2", groundEffectDensity = "96", groundEffectDist = "220", lodObjectCullSize = "8",
+        -- 3.0.21 : plus d'images : rendu à 85 % agrandi par FSR (AMD), et le jeu calé sur le rythme du flux.
+        renderScale = "0.85", ResampleQuality = "3", maxFPS = "90",
     }
     local function Note(s)
         local f = _G.ChatFrame2
@@ -1380,7 +1382,7 @@ do
         db.beauteV1 = true
         if plus then
             n = n + Poser(db, PLUS)
-            db.beauteV2 = true
+            db.beauteV2, db.beauteV3 = true, true
             Note("réglages « Beauté + » appliqués (" .. n .. "). Si ça saccade : /stbeaute moins. Tout remettre : /stbeaute off.")
         else
             Note("réglages « Beauté » appliqués (" .. n .. "). /stbeaute off pour revenir comme avant.")
@@ -1394,7 +1396,7 @@ do
             local v = BEAUTE[k] or db.beauteAvant[k]
             if v ~= nil then pcall(SetCVar, k, v) end
         end
-        db.beauteV2 = "off"
+        db.beauteV2, db.beauteV3 = "off", "off"
         Note("retour au premier cran « Beauté ».")
     end
     local function Retirer()
@@ -1410,7 +1412,7 @@ do
     f:SetScript("OnEvent", function(self)
         self:UnregisterEvent("PLAYER_ENTERING_WORLD")
         local db = StreamingTouchDB
-        if type(db) == "table" and db.beauteV1 ~= "off" and not db.beauteV2 then
+        if type(db) == "table" and db.beauteV1 ~= "off" and db.beauteV2 ~= "off" and not db.beauteV3 then
             C_Timer.After(3, function() Appliquer(true) end)
         end
     end)
