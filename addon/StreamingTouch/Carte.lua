@@ -156,7 +156,17 @@ end
 
 function M.Pos()
     local c = M.Config()
-    if type(c.pos) == "table" and tonumber(c.pos.x) and tonumber(c.pos.y) then return c.pos.x, c.pos.y end
+    if type(c.pos) == "table" and tonumber(c.pos.x) and tonumber(c.pos.y) then
+        local W, H = UIParent:GetWidth(), UIParent:GetHeight()
+        local x, y = c.pos.x, c.pos.y
+        if tonumber(c.pos.w) and tonumber(c.pos.h) and c.pos.w > 0 and c.pos.h > 0 then
+            x, y = x * W / c.pos.w, y * H / c.pos.h
+        end
+        local half = (tonumber(c.size) or 170) / 2 + 12
+        x = math.max(half, math.min(W - half, x))
+        y = math.max(half, math.min(H - half, y))
+        return x, y
+    end
     if M.home then return M.home[1], M.home[2] end
     return UIParent:GetWidth() - 110, UIParent:GetHeight() - 110
 end
@@ -409,7 +419,7 @@ function M.StartMove(done)
             if not g then return end
             local s = UIParent:GetEffectiveScale()
             local x, y = GetCursorPosition()
-            M.Config().pos = {x = g[3] + x / s - g[1], y = g[4] + y / s - g[2]}
+            M.Config().pos = {x = g[3] + x / s - g[1], y = g[4] + y / s - g[2], w = UIParent:GetWidth(), h = UIParent:GetHeight()}
             M.Place()
         end)
     end
