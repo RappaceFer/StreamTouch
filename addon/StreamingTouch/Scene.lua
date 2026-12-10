@@ -1336,24 +1336,34 @@ do
     end)
 end
 
--- 3.0.19 : « Beauté » : les réglages du guide WoW Forever (base « Mix »), choisis pour une RX 5700 XT et une image
--- vue sur téléphone : net (Resample), couleurs plus profondes, eau avec reflets, objets lointains gardés.
--- Appliqué une fois ; les anciennes valeurs sont gardées. /stbeaute : réappliquer ; /stbeaute off : tout remettre.
+-- 3.0.22 : onglet « Graphismes » : trois groupes de réglages du jeu, chacun activé / désactivé d'un toucher,
+-- avec ce qu'il fait. Les valeurs d'avant sont gardées : désactiver remet exactement ce qu'il y avait.
+-- (Les commandes /stbeaute restent : /stbeaute = tout, /stbeaute moins = sans « Plus » ni FSR, /stbeaute off = rien.)
 do
-    local BEAUTE = {
-        ResampleAlwaysSharpen = "1", ResampleSharpness = "0.2",
-        Contrast = "56", Brightness = "47", Gamma = "1.1",
-        reflectionMode = "3", graphicsLiquidDetail = "3", graphicsPBRLiquidDetail = "2",
-        lodObjectFadeScale = "200", lodObjectCullSize = "12", groundEffectDensity = "64",
+    local GROUPES = {
+        {cle = "base", nom = "Image nette et couleurs", icone = "Interface\\Icons\\Spell_Holy_MindVision",
+            aide = "Netteté du jeu, couleurs plus profondes (contraste 56, luminosité 47, gamma 1.1), eau avec reflets, "
+                .. "décor lointain gardé, herbe un peu plus fournie. Presque rien pour la carte graphique.",
+            cvars = {ResampleAlwaysSharpen = "1", ResampleSharpness = "0.2", Contrast = "56", Brightness = "47",
+                Gamma = "1.1", reflectionMode = "3", graphicsLiquidDetail = "3", graphicsPBRLiquidDetail = "2",
+                lodObjectFadeScale = "200", lodObjectCullSize = "12", groundEffectDensity = "64"}},
+        {cle = "plus", nom = "Effets en plus", icone = "Interface\\Icons\\Spell_Nature_Lightning",
+            aide = "Nouvelle brume et rayons du soleil, ombres plus fines, ombres douces dans les recoins, pluie et neige "
+                .. "plus denses, herbe plus fournie et plus loin. Plus beau, mais demande plus à la carte graphique.",
+            cvars = {graphicsComputeEffects = "3", graphicsShadowQuality = "3", graphicsSSAO = "3", sunShafts = "2",
+                weatherDensity = "2", groundEffectDensity = "96", groundEffectDist = "220", lodObjectCullSize = "8"}},
+        {cle = "fsr", nom = "Plus d'images (FSR)", icone = "Interface\\Icons\\Spell_Nature_Haste",
+            aide = "Le jeu calcule l'image à 85 % et le FSR d'AMD l'agrandit : 20 à 30 % d'images en plus. "
+                .. "WoW est calé sur 90 images par seconde (le rythme du streaming) : plus régulier, moins chaud.",
+            cvars = {renderScale = "0.85", ResampleQuality = "3", maxFPS = "90"}},
     }
-    -- 3.0.20 : un cran de plus (« Beauté + ») : brouillard et lumière du ciel nouvelle génération, ombres plus fines,
-    -- occlusion douce, herbe plus loin, pluie et neige plus denses. /stbeaute moins : revenir au premier cran.
-    local PLUS = {
-        graphicsComputeEffects = "3", graphicsShadowQuality = "3", graphicsSSAO = "3", sunShafts = "2",
-        weatherDensity = "2", groundEffectDensity = "96", groundEffectDist = "220", lodObjectCullSize = "8",
-        -- 3.0.21 : plus d'images : rendu à 85 % agrandi par FSR (AMD), et le jeu calé sur le rythme du flux.
-        renderScale = "0.85", ResampleQuality = "3", maxFPS = "90",
-    }
+    local function DBG()
+        local db = StreamingTouchDB
+        if type(db) ~= "table" then return nil end
+        db.graphismes = db.graphismes or {}
+        db.beauteAvant = db.beauteAvant or {}
+        return db
+    end
     local function Note(s)
         local f = _G.ChatFrame2
         if f and f.AddMessage then f:AddMessage("|cffd9a84aStreaming Touch|r : " .. s) end
@@ -1362,64 +1372,103 @@ do
         local ok, v = pcall(GetCVar, k)
         return ok and v or nil
     end
-    local function Poser(db, list)
-        local n = 0
-        for k, v in pairs(list) do
+    -- Remet un réglage : la valeur d'un autre groupe encore actif, sinon celle d'avant.
+    local function Recalculer(db)
+        local voulu = {}
+        for _, g in ipairs(GROUPES) do
+            for k in pairs(g.cvars) do if voulu[k] == nil then voulu[k] = false end end
+        end
+        for _, g in ipairs(GROUPES) do
+            if db.graphismes[g.cle] then for k, v in pairs(g.cvars) do voulu[k] = v end end
+        end
+        for k, v in pairs(voulu) do
             local old = Get(k)
             if old ~= nil then
-                if db.beauteAvant[k] == nil then db.beauteAvant[k] = old end
-                if pcall(SetCVar, k, v) then n = n + 1 end
+                if v then
+                    if db.beauteAvant[k] == nil then db.beauteAvant[k] = old end
+                    if old ~= v then pcall(SetCVar, k, v) end
+                elseif db.beauteAvant[k] ~= nil then
+                    pcall(SetCVar, k, db.beauteAvant[k])
+                    db.beauteAvant[k] = nil
+                end
             end
         end
-        return n
     end
-    local function Appliquer(plus)
-        if InCombatLockdown() then return end
-        local db = StreamingTouchDB
-        if type(db) ~= "table" then return end
-        db.beauteAvant = db.beauteAvant or {}
-        local n = Poser(db, BEAUTE)
-        db.beauteV1 = true
-        if plus then
-            n = n + Poser(db, PLUS)
-            db.beauteV2, db.beauteV3 = true, true
-            Note("réglages « Beauté + » appliqués (" .. n .. "). Si ça saccade : /stbeaute moins. Tout remettre : /stbeaute off.")
-        else
-            Note("réglages « Beauté » appliqués (" .. n .. "). /stbeaute off pour revenir comme avant.")
-        end
+    local function Basculer(cle, on)
+        if InCombatLockdown() then Note("pas en combat.") return end
+        local db = DBG()
+        if not db then return end
+        db.graphismes[cle] = on and true or false
+        Recalculer(db)
+        if addon.settings and addon.settings.Refresh then pcall(addon.settings.Refresh) end
     end
-    local function Moins()
-        if InCombatLockdown() then return end
-        local db = StreamingTouchDB
-        if type(db) ~= "table" or type(db.beauteAvant) ~= "table" then return end
-        for k in pairs(PLUS) do
-            local v = BEAUTE[k] or db.beauteAvant[k]
-            if v ~= nil then pcall(SetCVar, k, v) end
-        end
-        db.beauteV2, db.beauteV3 = "off", "off"
-        Note("retour au premier cran « Beauté ».")
+    local function Tout(base, plus, fsr)
+        local db = DBG()
+        if not db or InCombatLockdown() then return end
+        db.graphismes.base, db.graphismes.plus, db.graphismes.fsr = base, plus, fsr
+        Recalculer(db)
+        if addon.settings and addon.settings.Refresh then pcall(addon.settings.Refresh) end
     end
-    local function Retirer()
-        if InCombatLockdown() then return end
-        local db = StreamingTouchDB
-        if type(db) ~= "table" or type(db.beauteAvant) ~= "table" then return end
-        for k, v in pairs(db.beauteAvant) do pcall(SetCVar, k, v) end
-        db.beauteAvant, db.beauteV1 = nil, "off"
-        Note("réglages graphiques d'avant remis.")
-    end
+    -- Première fois : tout activé (comme les versions 3.0.19 à 3.0.21), sauf si on avait tout coupé.
     local f = CreateFrame("Frame")
     f:RegisterEvent("PLAYER_ENTERING_WORLD")
     f:SetScript("OnEvent", function(self)
         self:UnregisterEvent("PLAYER_ENTERING_WORLD")
-        local db = StreamingTouchDB
-        if type(db) == "table" and db.beauteV1 ~= "off" and db.beauteV2 ~= "off" and not db.beauteV3 then
-            C_Timer.After(3, function() Appliquer(true) end)
-        end
+        C_Timer.After(3, function()
+            local db = DBG()
+            if not db or db.graphismesV1 then return end
+            db.graphismesV1 = true
+            local off = db.beauteV1 == "off"
+            local moins = db.beauteV2 == "off"
+            Tout(not off, not off and not moins, not off and not moins)
+            Note("réglages graphiques : Réglages > Graphismes pour les activer ou non.")
+        end)
     end)
     SLASH_STREAMINGTOUCHBEAUTE1 = "/stbeaute"
     SlashCmdList.STREAMINGTOUCHBEAUTE = function(msg)
         msg = (msg or ""):lower()
-        if msg:find("off") then Retirer() elseif msg:find("moins") then Moins() else Appliquer(true) end
+        if msg:find("off") then Tout(false, false, false)
+        elseif msg:find("moins") then Tout(true, false, false)
+        else Tout(true, true, true) end
     end
-end
 
+    addon.extraTabs = addon.extraTabs or {}
+    table.insert(addon.extraTabs, {
+        name = "Graphismes", icon = "Interface\\Icons\\INV_Misc_Gem_Variety_02",
+        build = function(page, G)
+            local Pill, Font, Section = G.Pill, G.Font, G.Section
+            page.boutons = {}
+            local y = 0
+            for _, g in ipairs(GROUPES) do
+                Section(page, g.nom, 0, y, 668)
+                local b = Pill(page, 200, 32, "Activé", function(self)
+                    local db = DBG()
+                    Basculer(g.cle, not (db and db.graphismes[g.cle]))
+                end, g.icone)
+                b:SetPoint("TOPLEFT", 0, y - 24)
+                b.cle = g.cle
+                page.boutons[#page.boutons + 1] = b
+                local aide = Font(page, "GameFontHighlightSmall", g.aide)
+                aide:SetPoint("TOPLEFT", 212, y - 24)
+                aide:SetWidth(456)
+                aide:SetJustifyH("LEFT")
+                y = y - 92
+            end
+            local note = Font(page, "GameFontDisableSmall",
+                "Ces réglages changent l'image calculée par le PC. L'appli du téléphone a ses propres filtres (Net, Divin) : "
+                .. "avec « Image nette et couleurs », le filtre Net suffit. En combat, rien ne change.")
+            note:SetPoint("TOPLEFT", 0, y - 4)
+            note:SetWidth(668)
+            note:SetJustifyH("LEFT")
+        end,
+        refresh = function(page)
+            local db = DBG()
+            if not db or not page.boutons then return end
+            for _, b in ipairs(page.boutons) do
+                local on = db.graphismes[b.cle] and true or false
+                b:Paint(on)
+                if b.text then b.text:SetText(on and "Activé" or "Désactivé") end
+            end
+        end,
+    })
+end
