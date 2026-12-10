@@ -1335,3 +1335,59 @@ do
         if ok and type(c) == "table" then c.bags = false end
     end)
 end
+
+-- 3.0.19 : « Beauté » : les réglages du guide WoW Forever (base « Mix »), choisis pour une RX 5700 XT et une image
+-- vue sur téléphone : net (Resample), couleurs plus profondes, eau avec reflets, objets lointains gardés.
+-- Appliqué une fois ; les anciennes valeurs sont gardées. /stbeaute : réappliquer ; /stbeaute off : tout remettre.
+do
+    local BEAUTE = {
+        ResampleAlwaysSharpen = "1", ResampleSharpness = "0.2",
+        Contrast = "56", Brightness = "47", Gamma = "1.1",
+        reflectionMode = "3", graphicsLiquidDetail = "3", graphicsPBRLiquidDetail = "2",
+        lodObjectFadeScale = "200", lodObjectCullSize = "12", groundEffectDensity = "64",
+    }
+    local function Note(s)
+        local f = _G.ChatFrame2
+        if f and f.AddMessage then f:AddMessage("|cffd9a84aStreaming Touch|r : " .. s) end
+    end
+    local function Get(k)
+        local ok, v = pcall(GetCVar, k)
+        return ok and v or nil
+    end
+    local function Appliquer()
+        if InCombatLockdown() then return end
+        local db = StreamingTouchDB
+        if type(db) ~= "table" then return end
+        db.beauteAvant = db.beauteAvant or {}
+        local n = 0
+        for k, v in pairs(BEAUTE) do
+            local old = Get(k)
+            if old ~= nil then
+                if db.beauteAvant[k] == nil then db.beauteAvant[k] = old end
+                if pcall(SetCVar, k, v) then n = n + 1 end
+            end
+        end
+        db.beauteV1 = true
+        Note("réglages « Beauté » appliqués (" .. n .. "). /stbeaute off pour revenir comme avant.")
+    end
+    local function Retirer()
+        if InCombatLockdown() then return end
+        local db = StreamingTouchDB
+        if type(db) ~= "table" or type(db.beauteAvant) ~= "table" then return end
+        for k, v in pairs(db.beauteAvant) do pcall(SetCVar, k, v) end
+        db.beauteAvant, db.beauteV1 = nil, "off"
+        Note("réglages graphiques d'avant remis.")
+    end
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    f:SetScript("OnEvent", function(self)
+        self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+        local db = StreamingTouchDB
+        if type(db) == "table" and not db.beauteV1 then C_Timer.After(3, Appliquer) end
+    end)
+    SLASH_STREAMINGTOUCHBEAUTE1 = "/stbeaute"
+    SlashCmdList.STREAMINGTOUCHBEAUTE = function(msg)
+        if (msg or ""):lower():find("off") then Retirer() else Appliquer() end
+    end
+end
+
