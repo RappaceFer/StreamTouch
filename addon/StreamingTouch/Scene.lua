@@ -1098,6 +1098,20 @@ function Sc.BuildSettings(page, G)
         Refresh()
     end, "Interface\\Icons\\INV_Misc_Bag_10")
     s.sac:SetPoint("TOPLEFT", 0, -286)
+    -- 3.0.18 : la taille de la fenêtre Sacs (et Banque).
+    local function Taille(delta)
+        local db = DB()
+        local v = math.floor(((tonumber(db.sacTaille) or 1) + delta) * 10 + .5) / 10
+        db.sacTaille = math.max(.6, math.min(1.4, v))
+        local K = addon.sac
+        for _, w in ipairs({K and K.bags, K and K.bank}) do
+            if w and w.frame and w.frame:IsShown() and not InCombatLockdown() then pcall(w.Layout, w) end
+        end
+        Refresh()
+    end
+    s.sacTailleLabel = Font(s, "GameFontNormalSmall", "Taille du sac")
+    s.sacTailleLabel:SetPoint("TOPLEFT", 262, -295)
+    s.sacTaille = Stepper(s, 372, -286, function() Taille(-.1) end, function() Taille(.1) end)
 
     Toggle("ammo", "Munitions sur Tir", 0, -322, 250, "Interface\\Icons\\INV_Ammo_Arrow_02")
     Toggle("session", "XP par heure (menu rond)", 256, -322, 260, "Interface\\Icons\\INV_Misc_PocketWatch_01")
@@ -1127,6 +1141,7 @@ function Sc.RefreshSettings(page)
     for key, b in pairs(page.toggles) do b:Paint(cfg[key] and true or false) end
     page.ringCenter:Paint(not DB().ringAtKey)
     page.sac:Paint(not DB().sacOff)
+    if page.sacTaille then page.sacTaille:SetText(math.floor((tonumber(DB().sacTaille) or 1) * 100 + .5) .. " %") end
     local current = DB().theme or "velours"
     for _, b in ipairs(page.themes) do b:Paint(b.key == current) end
 end

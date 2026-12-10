@@ -5237,6 +5237,7 @@ Q.SUBMAX = 12
 -- Le sort part à l'appui ou au relâché, comme les barres du jeu (réglage « lancer à l'appui »).
 -- Un bouton de groupe ouvre (ou ferme) ses sorts au lieu de lancer quelque chose.
 Q.PRE = [=[
+    if owner:GetAttribute("tenu") then return false end
     local kd = owner:GetAttribute("keydown")
     if (down and kd) or (not down and not kd) then
         local pop = self:GetAttribute("flyout") and self:GetFrameRef("flypop")
@@ -5399,6 +5400,12 @@ function Q.Button(i)
     Hooks(b)
     -- Lâché sur un bouton de la barre : le nouveau prend sa place ; sur une sous-barre à soi : il y entre.
     b:SetScript("OnReceiveDrag", function(self)
+        local item = Q.Config().items[self.index]
+        if item and item.a == "LISTE" then Q.DropSub(self.index) else Q.Drop(self.index) end
+    end)
+    b:HookScript("OnMouseUp", function(self)
+        if InCombatLockdown() or not (GetCursorInfo and GetCursorInfo()) then return end
+        if self.ghost then Q.Drop() return end
         local item = Q.Config().items[self.index]
         if item and item.a == "LISTE" then Q.DropSub(self.index) else Q.Drop(self.index) end
     end)
@@ -5666,11 +5673,49 @@ function Q.Layout()
     h:SetPoint("CENTER", f, "CENTER", 0, 0)
     local items, size, gap = c.items, Q.SIZE, Q.GAP
     local n = math.min(#items, Q.MAX)
+    if Q.ghosts then n = Q.MAX end
     local dir = (tonumber(c.dir) or -1) > 0 and 1 or -1
     local pops = 0
     for i = 1, n do
         local b = Q.Button(i)
         local item = items[i]
+        b.ghost = nil
+        if b.ghostGlow then b.ghostGlow:Hide() b.ghostAnim:Stop() end
+        if not item then
+            b.ghost = true
+            b:ClearAllPoints()
+            b.followAngle, b.followR = nil, nil
+            if Q.Follows() then
+                local x, y = Q.FollowPlace(i, n, size, gap)
+                b:SetPoint("CENTER", addon.spells.main, "CENTER", x, y)
+            else
+                local x, y = Q.Place(c.shape == "suivre" and "arc" or c.shape, dir, i, n, size, gap)
+                b:SetPoint("CENTER", f, "CENTER", x, y)
+            end
+            for _, k in ipairs({"type", "action", "spell", "macrotext", "macro", "flyout"}) do b:SetAttribute(k, nil) end
+            b.spell, b.petSlot, b.item, b.name, b.run, b.hold, b.spellID, b.itemID = nil, nil, nil, "", nil, nil, nil, nil
+            b.flySpells, b.flyIcon, b.petGroup = nil, nil, nil
+            if b.flyMark then b.flyMark:Hide() end
+            P.Paint(b, size, "Interface\\Buttons\\UI-EmptySlot-Disabled", "or", "round", "")
+            if b.icon then b.icon:SetColorTexture(.05, .04, .03, .75) end
+            if not b.ghostGlow then
+                local g = b:CreateTexture(nil, "OVERLAY")
+                g:SetTexture(addon.CIRCLE or "Interface\\CharacterFrame\\TempPortraitAlphaMask")
+                g:SetVertexColor(1, .8, .35, .55)
+                g:SetBlendMode("ADD")
+                g:SetPoint("CENTER")
+                local ag = g:CreateAnimationGroup()
+                ag:SetLooping("BOUNCE")
+                local al = ag:CreateAnimation("Alpha")
+                al:SetFromAlpha(.35)
+                al:SetToAlpha(1)
+                al:SetDuration(.6)
+                b.ghostGlow, b.ghostAnim = g, ag
+            end
+            b.ghostGlow:SetSize(size * 1.12, size * 1.12)
+            b.ghostGlow:Show()
+            b.ghostAnim:Play()
+        else
         local label, icon, text, macro, _, spell, _, petSlot = P.Resolve(item)
         if Group(item) then
             label, icon = Q.Look(item)
@@ -5711,6 +5756,7 @@ function Q.Layout()
             b.flySpells, b.flyIcon, b.petGroup = nil, nil, nil
             if b.flyMark then b.flyMark:Hide() end
         end
+        end
         b:Show()
     end
     for i = n + 1, #Q.buttons do Q.buttons[i]:Hide() end
@@ -5745,7 +5791,7 @@ function Q.Layout()
     end
     h:SetAttribute("pops", pops)
     h:SetAttribute("autoclose", c.autoclose ~= false)
-    bar:SetShown(c.open ~= false)
+    bar:SetShown(c.open ~= false or Q.ghosts and true or false)
     f:SetShown(not db.barreOff)
     Q.PaintHandle()
     Q.Fade()
@@ -6851,7 +6897,7 @@ function G.Build()
     local th = addon.Theme()
     p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", unpack(th.title))
     p.title:SetPoint("TOPLEFT", 60, -11)
-    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.17", unpack(th.sub))
+    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.18", unpack(th.sub))
     p.subtitle:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
     local close = CreateFrame("Button", nil, head)
     close:SetSize(32, 32)
@@ -7724,6 +7770,14 @@ do
         local held = GetCursorInfo and GetCursorInfo() and true or nil
         for _, R in ipairs({addon.spells, addon.radial}) do
             if R and R.main then pcall(R.main.SetAttribute, R.main, "tenu", held) end
+        end
+        local B = addon.barre
+        if B and B.handle then
+            pcall(B.handle.SetAttribute, B.handle, "tenu", held)
+            if (B.ghosts or nil) ~= held then
+                B.ghosts = held
+                if B.Layout then pcall(B.Layout) end
+            end
         end
         -- Les places libres de l'arc apparaissent tant qu'un sort est tenu.
         local S = addon.spells

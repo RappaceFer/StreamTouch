@@ -490,7 +490,8 @@ function W:Layout()
     f.empty:SetText(n == 0 and "Rien ici." or "")
     -- Toujours entière à l'écran ; chez le banquier, chacune tient dans une moitié.
     local maxW = K.bankOpen and .48 or .9
-    local scale = math.min(1, UIParent:GetHeight() * .9 / f:GetHeight(), UIParent:GetWidth() * maxW / width)
+    local taille = math.max(.6, math.min(1.4, tonumber(DB().sacTaille) or 1))
+    local scale = math.min(taille, UIParent:GetHeight() * .9 / f:GetHeight(), UIParent:GetWidth() * maxW / width)
     f:SetScale(scale)
     self:Place()
     f.free:SetText(string.format("%d places libres sur %d", free, total))
