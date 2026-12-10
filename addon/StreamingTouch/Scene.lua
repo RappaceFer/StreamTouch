@@ -1346,6 +1346,12 @@ do
         reflectionMode = "3", graphicsLiquidDetail = "3", graphicsPBRLiquidDetail = "2",
         lodObjectFadeScale = "200", lodObjectCullSize = "12", groundEffectDensity = "64",
     }
+    -- 3.0.20 : un cran de plus (« Beauté + ») : brouillard et lumière du ciel nouvelle génération, ombres plus fines,
+    -- occlusion douce, herbe plus loin, pluie et neige plus denses. /stbeaute moins : revenir au premier cran.
+    local PLUS = {
+        graphicsComputeEffects = "3", graphicsShadowQuality = "3", graphicsSSAO = "3", sunShafts = "2",
+        weatherDensity = "2", groundEffectDensity = "96", groundEffectDist = "220", lodObjectCullSize = "8",
+    }
     local function Note(s)
         local f = _G.ChatFrame2
         if f and f.AddMessage then f:AddMessage("|cffd9a84aStreaming Touch|r : " .. s) end
@@ -1354,21 +1360,42 @@ do
         local ok, v = pcall(GetCVar, k)
         return ok and v or nil
     end
-    local function Appliquer()
-        if InCombatLockdown() then return end
-        local db = StreamingTouchDB
-        if type(db) ~= "table" then return end
-        db.beauteAvant = db.beauteAvant or {}
+    local function Poser(db, list)
         local n = 0
-        for k, v in pairs(BEAUTE) do
+        for k, v in pairs(list) do
             local old = Get(k)
             if old ~= nil then
                 if db.beauteAvant[k] == nil then db.beauteAvant[k] = old end
                 if pcall(SetCVar, k, v) then n = n + 1 end
             end
         end
+        return n
+    end
+    local function Appliquer(plus)
+        if InCombatLockdown() then return end
+        local db = StreamingTouchDB
+        if type(db) ~= "table" then return end
+        db.beauteAvant = db.beauteAvant or {}
+        local n = Poser(db, BEAUTE)
         db.beauteV1 = true
-        Note("réglages « Beauté » appliqués (" .. n .. "). /stbeaute off pour revenir comme avant.")
+        if plus then
+            n = n + Poser(db, PLUS)
+            db.beauteV2 = true
+            Note("réglages « Beauté + » appliqués (" .. n .. "). Si ça saccade : /stbeaute moins. Tout remettre : /stbeaute off.")
+        else
+            Note("réglages « Beauté » appliqués (" .. n .. "). /stbeaute off pour revenir comme avant.")
+        end
+    end
+    local function Moins()
+        if InCombatLockdown() then return end
+        local db = StreamingTouchDB
+        if type(db) ~= "table" or type(db.beauteAvant) ~= "table" then return end
+        for k in pairs(PLUS) do
+            local v = BEAUTE[k] or db.beauteAvant[k]
+            if v ~= nil then pcall(SetCVar, k, v) end
+        end
+        db.beauteV2 = "off"
+        Note("retour au premier cran « Beauté ».")
     end
     local function Retirer()
         if InCombatLockdown() then return end
@@ -1383,11 +1410,14 @@ do
     f:SetScript("OnEvent", function(self)
         self:UnregisterEvent("PLAYER_ENTERING_WORLD")
         local db = StreamingTouchDB
-        if type(db) == "table" and not db.beauteV1 then C_Timer.After(3, Appliquer) end
+        if type(db) == "table" and db.beauteV1 ~= "off" and not db.beauteV2 then
+            C_Timer.After(3, function() Appliquer(true) end)
+        end
     end)
     SLASH_STREAMINGTOUCHBEAUTE1 = "/stbeaute"
     SlashCmdList.STREAMINGTOUCHBEAUTE = function(msg)
-        if (msg or ""):lower():find("off") then Retirer() else Appliquer() end
+        msg = (msg or ""):lower()
+        if msg:find("off") then Retirer() elseif msg:find("moins") then Moins() else Appliquer(true) end
     end
 end
 
