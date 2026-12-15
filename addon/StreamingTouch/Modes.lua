@@ -111,6 +111,11 @@ function M.Check()
     if type(db) ~= "table" then return end
     if InCombatLockdown() then addon.AfterCombat("modes", M.Check) return end
     db.profils = type(db.profils) == "table" and db.profils or {}
+    -- Première disposition d'origine inconnue (installée sur un appareil, rangée sur un autre).
+    if not db.modesV2 then
+        db.modesV2 = true
+        if not next(db.profils) then db.modeNeuf = true end
+    end
     local mode, old = M.Mode(), db.modeActuel
     local W, H = UIParent:GetWidth(), UIParent:GetHeight()
     local before = type(db.modeEcran) == "table" and db.modeEcran or nil
@@ -119,11 +124,12 @@ function M.Check()
     if old then db.profils[old] = M.Snapshot() end
     if db.profils[mode] then
         M.Restore(db.profils[mode])
-    elseif old and before then
+    elseif old and before and not db.modeNeuf then
         -- Jamais vu : la disposition de l'ancien appareil, mise à l'échelle de ce nouvel écran.
         M.Scale(before.w, before.h, W, H)
     end
     db.modeActuel = mode
+    if old then db.modeNeuf = nil end
     if old then
         addon.Say("mode " .. (M.NAMES[mode] or mode) .. " : sa disposition revient (celle de " .. (M.NAMES[old] or old) .. " est gardée).")
         M.Reapply()
