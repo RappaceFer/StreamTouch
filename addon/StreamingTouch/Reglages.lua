@@ -148,7 +148,9 @@ function G.Build()
     local th = addon.Theme()
     p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", unpack(th.title))
     p.title:SetPoint("TOPLEFT", 60, -11)
-    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · 3.0.22", unpack(th.sub))
+    local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local version = meta and meta("StreamingTouch", "Version") or "?"
+    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · " .. version, unpack(th.sub))
     p.subtitle:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
     local close = CreateFrame("Button", nil, head)
     close:SetSize(32, 32)
