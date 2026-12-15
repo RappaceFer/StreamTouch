@@ -2639,7 +2639,7 @@ function R.ArcEnds(radius, half)
 end
 -- Une page : ses sorts côte à côte, du début à la fin de l'arc (pas plus écartés qu'un peu).
 -- Trop serrés : un peu plus petits (70 % au moins) ; sinon plusieurs rangées en taille normale.
-function R.ArcRows(n, r, from, to, itemSize, labelRoom)
+function R.ArcRows(n, r, from, to, itemSize, labelRoom, perRow)
     local rows = {}
     if n < 1 then return rows end
     local span = to - from
@@ -2651,6 +2651,17 @@ function R.ArcRows(n, r, from, to, itemSize, labelRoom)
         if math.abs(step) > widest then step = step < 0 and -widest or widest end
         local size = count > 1 and math.abs(math.rad(step)) * radius - 4 or itemSize
         return {r = radius, n = count, step = step, size = math.max(small, math.min(itemSize, size))}
+    end
+    -- 4.3.0 : rangées choisies (deux rangées de 4 : la première près du joystick, la seconde autour).
+    if perRow and n > perRow then
+        local left, radius = n, r
+        while left > 0 do
+            local count = math.min(left, perRow)
+            rows[#rows + 1] = Row(radius, count)
+            left = left - count
+            radius = radius + itemSize + 8 + labelRoom
+        end
+        return rows
     end
     if n <= math.floor(len * r / (small + 2)) + 1 then
         rows[1] = Row(r, n)
@@ -2795,8 +2806,9 @@ function R.Layout()
         rings.from, rings.to = R.ArcEnds(r * ringScale, (itemSize / 2 + 3) * ringScale)
         rItem = r
         for p = 1, count do
-            rings[p] = R.ArcRows(R.opts.fixed and math.max(#visible[p], R.MAXITEMS) or #visible[p], r, rings.from,
-                rings.to, itemSize, labelRoom)
+            local n = R.opts.fixed and math.max(#visible[p], R.MAXITEMS) or #visible[p]
+            local per = R.opts.fixed and addon.Rangees and addon.Rangees() == 2 and math.ceil(n / 2) or nil
+            rings[p] = R.ArcRows(n, r, rings.from, rings.to, itemSize, labelRoom, per)
             local last = rings[p][#rings[p]]
             if last then rItem = math.max(rItem, last.r) end
         end
@@ -5158,3 +5170,11 @@ addon.spells = NewRing({db = "spellRing", off = "spellRingOff", suffix = "Spells
 addon.U = {WHITE = WHITE, CIRCLE = CIRCLE, DISC = DISC, I = I, Say = Say, Chat = Chat, SpellName = SpellName,
     SpellRange = SpellRange, RoundBox = RoundBox, Capsule = Capsule, CursorItems = CursorItems,
     FlyoutSpells = FlyoutSpells, PetSpells = PetSpells, WalkBook = WalkBook}
+
+-- 4.3.0 : combien de rangées pour l'arc et la barre Divers qui le suit (2 par défaut sur un smartphone).
+function addon.Rangees()
+    local cfg = StreamingTouchDB and StreamingTouchDB.spellRing
+    local v = type(cfg) == "table" and tonumber(cfg.rows)
+    if v == 1 or v == 2 then return v end
+    return addon.modes and addon.modes.Mode() == "smartphone" and 2 or 1
+end

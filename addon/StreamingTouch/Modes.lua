@@ -18,7 +18,7 @@ M.NAMES = {smartphone = "Smartphone", tablette = "Tablette", tv = "TV + manette"
 M.KEYS = {
     {"ring", "pos"}, {"ring", "scale"}, {"ring", "keyScale"},
     {"spellRing", "pos"}, {"spellRing", "scale"}, {"spellRing", "stickR"}, {"spellRing", "gap"},
-    {"spellRing", "arrowPos"}, {"spellRing", "arcFrom"}, {"spellRing", "arcTo"},
+    {"spellRing", "arrowPos"}, {"spellRing", "arcFrom"}, {"spellRing", "arcTo"}, {"spellRing", "rows"},
     {"barre", "pos"}, {"barre", "scale"}, {"barre", "shape"}, {"barre", "dir"},
     {"carte", "pos"}, {"carte", "size"},
     {nil, "sacPos"}, {nil, "banquePos"}, {nil, "sacBanquePos"}, {nil, "sacTaille"},

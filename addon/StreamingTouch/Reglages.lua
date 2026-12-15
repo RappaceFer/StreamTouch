@@ -542,7 +542,7 @@ function G.Build()
         end)
     end)
     z.ringAdvice:SetPoint("LEFT", edit, "RIGHT", 10, 0)
-    Section(z, "Taille", 0, -158, 600)
+    Section(z, "Taille et rangées (l'arc et la barre Divers qui le suit)", 0, -158, 600)
     z.size = Stepper(z, 0, -182, function()
         local cfg = spells.Config()
         cfg.scale = math.max(.5, (cfg.scale or 1) - .1)
@@ -558,6 +558,17 @@ function G.Build()
         spells.Apply()
         G.Refresh()
     end)
+    -- 4.3.0 : une rangée de 8, ou deux rangées de 4.
+    local function Rows(v)
+        spells.Config().rows = v
+        spells.Apply()
+        if addon.barre and addon.barre.Layout then pcall(addon.barre.Layout) end
+        G.Refresh()
+    end
+    z.rows1 = Pill(z, 130, 36, "1 rangée", function() Rows(1) end)
+    z.rows1:SetPoint("TOPLEFT", 330, -184)
+    z.rows2 = Pill(z, 150, 36, "2 rangées", function() Rows(2) end)
+    z.rows2:SetPoint("LEFT", z.rows1, "RIGHT", 8, 0)
     Section(z, "Place autour du joystick", 0, -236, 600)
     z.calib = Pill(z, 300, 40, "Caler sur le joystick", function()
         p:Hide()
@@ -807,6 +818,9 @@ function G.Refresh()
     local gap = tonumber(spellCfg.gap) or 0
     z.gap:SetText((gap > 0 and "+" or "") .. gap)
     z.size:SetText(Percent(spellCfg.scale))
+    local rows = addon.Rangees and addon.Rangees() or 1
+    z.rows1:Paint(rows == 1)
+    z.rows2:Paint(rows == 2)
     local c = p.pages[5]
     c.width:SetText(Percent(tonumber(db.chatWidth) or 1))
     c.rows:SetText(tostring(db.chatRows or addon.CHAT_ROWS or 4))

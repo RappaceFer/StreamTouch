@@ -423,6 +423,15 @@ function Q.FollowPlace(i, n, size, gap)
     -- Rayon dans les unités de l'arc, puis converti dans les nôtres.
     local rArc = g.r + g.item / 2 + 10 + (g.label or 0) + (g.sat or 0)
     local r = rArc * ringScale / myScale + size / 2 + 4
+    -- 4.3.0 : deux rangées (comme l'arc) : la seconde moitié des boutons, une rangée plus loin.
+    if addon.Rangees and addon.Rangees() == 2 and n > 4 then
+        local per = math.ceil(n / 2)
+        if i > per then
+            i = i - per
+            r = r + size + 8 + (Q.Config().labels ~= false and 12 or 0)
+        end
+        n = per
+    end
     local from, to = g.from, g.to
     local span = from - to
     local pitch = math.deg((size + gap + 10) / r) * (span < 0 and -1 or 1)
