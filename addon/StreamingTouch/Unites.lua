@@ -576,6 +576,87 @@ local function Container(f, which, filter, max, size)
     f[key] = cont
     return cont
 end
+-- 4.7.0 : enchantements d'arme temporaires (poisons du voleur, armes du chaman, huiles, pierres à aiguiser).
+-- Ce ne sont pas des effets : le conteneur du jeu ne les montre pas. Comme ElvUI, on les met en tête
+-- des améliorations du joueur, avec leur temps et leurs charges.
+local ENCH_SLOTS = {16, 17, 18}
+local function EnchFmt(ms)
+    local s = (tonumber(ms) or 0) / 1000
+    if s >= 3600 then return math.floor(s / 3600 + .5) .. " h" end
+    if s >= 60 then return math.floor(s / 60 + .5) .. " m" end
+    return math.floor(s) .. " s"
+end
+local function EnchRead()
+    local out = {}
+    local ok, a, b, c, _, d, e, g, _, h, i, j = pcall(GetWeaponEnchantInfo)
+    if not ok then return out end
+    local data = {{a, b, c}, {d, e, g}, {h, i, j}}
+    for n, v in ipairs(data) do
+        if v[1] then out[#out + 1] = {slot = ENCH_SLOTS[n], left = v[2], charges = v[3]} end
+    end
+    return out
+end
+function U.Enchants(f, size)
+    local h = f.ench
+    if not h then
+        h = CreateFrame("Frame", nil, f)
+        h.icons = {}
+        f.ench = h
+        h:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
+        h:SetScript("OnEvent", function() U.EnchUpdate(f) end)
+        h.t = 0
+        h:SetScript("OnUpdate", function(self, el)
+            self.t = self.t + el
+            if self.t < 1 then return end
+            self.t = 0
+            if self.n and self.n > 0 then U.EnchUpdate(f) end
+        end)
+    end
+    h.size = size
+    U.EnchUpdate(f)
+    return h
+end
+function U.EnchUpdate(f)
+    local h = f.ench
+    if not h then return end
+    local size = h.size or 26
+    local list = (f.unit == "player") and EnchRead() or {}
+    for n, e in ipairs(list) do
+        local b = h.icons[n]
+        if not b then
+            b = CreateFrame("Button", nil, h)
+            local edge = b:CreateTexture(nil, "BACKGROUND")
+            edge:SetColorTexture(.6, .2, .8, .9) -- bord violet, comme les enchantements temporaires
+            edge:SetPoint("TOPLEFT", -1, 1)
+            edge:SetPoint("BOTTOMRIGHT", 1, -1)
+            b.icon = b:CreateTexture(nil, "ARTWORK")
+            b.icon:SetAllPoints()
+            b.icon:SetTexCoord(.08, .92, .08, .92)
+            b.time = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+            b.time:SetPoint("BOTTOM", b, "BOTTOM", 0, -2)
+            b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+            b.count:SetPoint("TOPRIGHT", b, "TOPRIGHT", 2, 2)
+            b:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+                pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", self.slot)
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            h.icons[n] = b
+        end
+        b.slot = e.slot
+        b:SetSize(size, size)
+        b:ClearAllPoints()
+        b:SetPoint("LEFT", h, "LEFT", (n - 1) * (size + 3), 0)
+        b.icon:SetTexture(GetInventoryItemTexture("player", e.slot) or 134400)
+        b.time:SetText(e.left and EnchFmt(e.left) or "")
+        b.count:SetText((tonumber(e.charges) or 0) > 1 and e.charges or "")
+        b:Show()
+    end
+    for n = #list + 1, #h.icons do h.icons[n]:Hide() end
+    h.n = #list
+    h:SetSize(math.max(1, #list * (size + 3)), size)
+end
 function U.Auras(f)
     if not f or not f.unit then return end
     local cfg = UC(f.key)
@@ -590,6 +671,7 @@ function U.Auras(f)
         local c = f["c_" .. which]
         if where == "non" then
             if c then pcall(c.SetEnabled, c, false) c:Hide() end
+            if which == "buffs" and f.ench then f.ench:Hide() end
         else
             local filter = which == "buffs" and "HELPFUL" or "HARMFUL"
             if which == "debuffs" and f.key == "target" and cfg.mine ~= false then filter = "HARMFUL|PLAYER" end
@@ -603,17 +685,25 @@ function U.Auras(f)
                 pcall(c.SetEnabled, c, true)
                 c:Show()
                 c:ClearAllPoints()
+                -- Améliorations du joueur : les enchantements d'arme passent devant (a = premier élément).
+                local a = c
+                if which == "buffs" and f.key == "player" then
+                    a = U.Enchants(f, size)
+                    a:Show()
+                    a:ClearAllPoints()
+                    c:SetPoint("LEFT", a, "RIGHT", 0, 0)
+                end
                 if where == "dessus" then
-                    c:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, top)
+                    a:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, top)
                     top = top + size + 4
                 elseif below then
-                    c:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -4)
+                    a:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -4)
                 elseif castWhere == "dessous" and f.cast then
-                    c:SetPoint("TOPLEFT", f.cast.slot, "BOTTOMLEFT", 0, -5)
+                    a:SetPoint("TOPLEFT", f.cast.slot, "BOTTOMLEFT", 0, -5)
                 else
-                    c:SetPoint("TOPLEFT", Bottom(f), "BOTTOMLEFT", 0, -5)
+                    a:SetPoint("TOPLEFT", Bottom(f), "BOTTOMLEFT", 0, -5)
                 end
-                if where == "dessous" then below = c end
+                if where == "dessous" then below = a end
                 pcall(c.UpdateAllAuras, c)
             end
         end
