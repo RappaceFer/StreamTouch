@@ -81,10 +81,64 @@ G.Pill, G.Font, G.Section, G.Stepper = Pill, Font, Section, Stepper
 
 local function Percent(v) return math.floor((v or 1) * 100 + .5) .. " %" end
 
+-- 4.1.0 : une catégorie de la liste de gauche (texte doré, ligne surlignée quand elle est choisie).
+local CAT_HL = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
+local function Category(parent, text, icon, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(176, 48)
+    b.row = b:CreateTexture(nil, "BACKGROUND", nil, 3)
+    b.row:SetTexture(CAT_HL)
+    b.row:SetBlendMode("ADD")
+    b.row:SetPoint("TOPLEFT", 0, -2)
+    b.row:SetPoint("BOTTOMRIGHT", 0, 2)
+    b.mark = b:CreateTexture(nil, "ARTWORK")
+    b.mark:SetColorTexture(1, .82, 0, 1)
+    b.mark:SetSize(3, 38)
+    b.mark:SetPoint("LEFT", 0, 0)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetTexture(icon)
+    b.icon:SetTexCoord(.08, .92, .08, .92)
+    b.icon:SetSize(34, 34)
+    b.icon:SetPoint("LEFT", 8, 0)
+    if b.CreateMaskTexture then
+        local mask = b:CreateMaskTexture()
+        mask:SetTexture(DISC, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetAllPoints(b.icon)
+        b.icon:AddMaskTexture(mask)
+    end
+    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    b.text:SetText(text)
+    b.text:SetShadowOffset(1, -1)
+    b.text:SetPoint("LEFT", b.icon, "RIGHT", 9, 0)
+    function b:Look(on, hot)
+        self.row:SetAlpha(on and .85 or hot and .35 or 0)
+        self.mark:SetShown(on and true or false)
+    end
+    function b:Paint(on)
+        self.on = on
+        self:Look(on)
+        local c = on and addon.UI.WHITE or addon.UI.GOLD
+        self.text:SetTextColor(c[1], c[2], c[3])
+    end
+    b:SetScript("OnEnter", function(self) self:Look(self.on, true) end)
+    b:SetScript("OnLeave", function(self) self:Paint(self.on) end)
+    b:SetScript("OnClick", onClick)
+    b:Paint(false)
+    return b
+end
+
+-- La fenêtre fait 900 x 600 et s'agrandit pour remplir l'écran (tout grossit ensemble : plus facile au doigt).
+function G.Fit()
+    local p = G.panel
+    if not p then return end
+    local k = math.min(UIParent:GetHeight() * .96 / 600, UIParent:GetWidth() * .96 / 900)
+    p:SetScale(math.max(.5, math.min(2, k)))
+end
+
 function G.Build()
     local p = CreateFrame("Frame", "StreamingTouchSettings", UIParent, "BackdropTemplate")
     G.panel = p
-    p:SetSize(700, 580)
+    p:SetSize(900, 600)
     p:SetPoint("CENTER")
     p:SetFrameStrata("FULLSCREEN_DIALOG")
     p:SetToplevel(true)
@@ -94,46 +148,49 @@ function G.Build()
     p:RegisterForDrag("LeftButton")
     p:SetScript("OnDragStart", p.StartMoving)
     p:SetScript("OnDragStop", p.StopMovingOrSizing)
-    -- Fond aux coins arrondis : un liseré or, puis le fond bleu nuit.
-    p.edge = RoundBox(p, "BACKGROUND", -8, 24, 0)
-    p.edge:SetColor(addon.TC("panelEdge"))
-    p.back = RoundBox(p, "BACKGROUND", -7, 22.5, 1.5)
-    p.back:SetColor(addon.TC("panel"))
+    -- 4.1.0 : la fenêtre des options du jeu : cadre doré, fond plein, titre sur la bannière.
+    p:SetBackdrop({bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", tile = true, tileSize = 32, edgeSize = 32,
+        insets = {left = 11, right = 12, top = 12, bottom = 11}})
+    p:SetBackdropColor(0, 0, 0, .92)
+    local solid = p:CreateTexture(nil, "BACKGROUND", nil, -8)
+    solid:SetColorTexture(.04, .035, .03, .96)
+    solid:SetPoint("TOPLEFT", 10, -10)
+    solid:SetPoint("BOTTOMRIGHT", -10, 10)
     tinsert(UISpecialFrames, "StreamingTouchSettings")
-    -- Bandeau du haut : logo rond, nom de l'addon, sous-titre, croix ronde.
-    local head = CreateFrame("Frame", nil, p)
-    head:SetPoint("TOPLEFT", 8, -8)
-    head:SetPoint("TOPRIGHT", -8, -8)
-    head:SetHeight(56)
-    RoundBox(head, "BACKGROUND", 0, 18, 0):SetColor(addon.TC("head"))
-    -- Logo : l'icône de Streaming Touch (téléphone, joystick, toucher), déjà ronde et bordée d'or.
-    local logo = head:CreateTexture(nil, "ARTWORK")
+    local banner = p:CreateTexture(nil, "ARTWORK")
+    banner:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Header")
+    banner:SetSize(360, 64)
+    banner:SetPoint("TOP", 0, 14)
+    local title = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetText("Streaming Touch")
+    title:SetPoint("TOP", banner, "TOP", 0, -14)
+    -- Logo et version, en haut à gauche.
+    local logo = p:CreateTexture(nil, "ARTWORK")
     logo:SetTexture("Interface\\AddOns\\StreamingTouch\\Media\\Icon")
     logo:SetSize(46, 46)
-    logo:SetPoint("LEFT", 6, 0)
-    p.logo = logo
-    local th = addon.Theme()
-    p.title = Font(head, "GameFontNormalLarge", "Streaming Touch", unpack(th.title))
-    p.title:SetPoint("TOPLEFT", 60, -11)
+    logo:SetPoint("TOPLEFT", 22, -18)
     local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
     local version = meta and meta("StreamingTouch", "Version") or "?"
-    p.subtitle = Font(head, "GameFontHighlightSmall", "Réglages · " .. version, unpack(th.sub))
-    p.subtitle:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
-    local close = CreateFrame("Button", nil, head)
-    close:SetSize(32, 32)
-    close:SetPoint("RIGHT", -12, 0)
-    close.edge = RoundBox(close, "BACKGROUND", 1, 16, 0)
-    close.fill = RoundBox(close, "BACKGROUND", 2, 14.5, 1.5)
-    close.edge:SetColor(addon.TC("panelEdge"))
-    close.fill:SetColor(.38, .07, .07, .95)
-    close.x = Font(close, "GameFontNormalLarge", "X", 1, .9, .8)
-    close.x:SetPoint("CENTER", 0, 1)
-    close:SetScript("OnEnter", function(self) self.fill:SetColor(.58, .12, .1, 1) end)
-    close:SetScript("OnLeave", function(self) self.fill:SetColor(.38, .07, .07, .95) end)
+    p.subtitle = Font(p, "GameFontHighlightSmall", "Réglages · " .. version)
+    p.subtitle:SetPoint("LEFT", logo, "RIGHT", 10, 0)
+    -- Croix du jeu, grande pour le doigt.
+    local close = CreateFrame("Button", nil, p, "UIPanelCloseButton")
+    close:SetSize(44, 44)
+    close:SetPoint("TOPRIGHT", -8, -8)
     close:SetScript("OnClick", function() p:Hide() end)
     p.close = close
 
-    -- Onglets.
+    -- Catégories, en liste à gauche dans un cadre en creux.
+    local side = CreateFrame("Frame", nil, p, "BackdropTemplate")
+    side:SetPoint("TOPLEFT", 16, -74)
+    side:SetSize(188, 510)
+    side:SetBackdrop({bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16,
+        insets = {left = 4, right = 4, top = 4, bottom = 4}})
+    side:SetBackdropColor(.06, .05, .03, .75)
+    side:SetBackdropBorderColor(.75, .6, .3, .9)
+    p.side = side
     p.tabs = {}
     local tabs = {{"Commandes", "Interface\\Icons\\INV_Misc_Spyglass_03"},
         {"Boutons", "Interface\\Icons\\Ability_Marksmanship"},
@@ -141,43 +198,40 @@ function G.Build()
         {"Sorts", "Interface\\Icons\\Spell_Nature_RavenForm"},
         {"Chat", "Interface\\Icons\\INV_Letter_15"},
         {"Barre", "Interface\\Icons\\Ability_Hunter_AspectOfTheMonkey"}}
-    -- Onglets ajoutés par les autres fichiers (Cadres.lua : cadres et mini-carte).
+    -- Onglets ajoutés par les autres fichiers (Cadres.lua : la carte ; Scene.lua : ambiance, graphismes).
     for _, extra in ipairs(addon.extraTabs or {}) do tabs[#tabs + 1] = {extra.name, extra.icon} end
-    local visible = #tabs - 1
-    local tabW = math.floor((668 - (visible - 1) * 6) / visible)
+    local k = 0
     for i, t in ipairs(tabs) do
-        local b = Pill(p, tabW, 38, t[1], function() G.Open(i) end, t[2])
-        -- Beaucoup d'onglets (3.0 : Ambiance en plus) : texte plus petit pour qu'il tienne.
-        if tabW < 104 then
-            if GameFontHighlightSmall then b.text:SetFontObject(GameFontHighlightSmall) end
-            if b.icon then b.icon:Hide() end
-            b.text:ClearAllPoints()
-            b.text:SetPoint("CENTER")
+        local b = Category(side, t[1], t[2], function() G.Open(i) end)
+        -- « Boutons » (boutons du jeu) n'a plus de catégorie : on y arrive par /stboutons.
+        if i == 2 then
+            b:Hide()
+        else
+            b:SetPoint("TOPLEFT", 6, -7 - k * 50)
+            k = k + 1
         end
-        local shown = i == 1 and 0 or i - 2
-        b:SetPoint("TOPLEFT", 16 + shown * (tabW + 6), -72)
-        b:SetShown(i ~= 2)
         p.tabs[i] = b
     end
+    -- Le contenu, à droite de la liste.
     p.pages, p.edits, p.subbars = {}, {}, {}
     for i = 1, #tabs do
         local page = CreateFrame("Frame", nil, p)
-        page:SetPoint("TOPLEFT", 16, G.editors[i] and -158 or -122)
-        page:SetSize(668, 380)
+        page:SetPoint("TOPLEFT", 216, G.editors[i] and -116 or -80)
+        page:SetSize(668, 470)
         page:Hide()
         p.pages[i] = page
         if G.editors[i] then
             -- Sous-onglets : les réglages, ou l'éditeur directement ici.
             local bar = CreateFrame("Frame", nil, p)
-            bar:SetPoint("TOPLEFT", 16, -122)
-            bar:SetSize(668, 30)
+            bar:SetPoint("TOPLEFT", 216, -80)
+            bar:SetSize(668, 32)
             bar:SetFrameLevel(p:GetFrameLevel() + 20)
-            bar.view = Pill(bar, 150, 28, "Réglages", function()
+            bar.view = Pill(bar, 150, 32, "Réglages", function()
                 G.sub[i] = "view"
                 G.Refresh()
             end)
             bar.view:SetPoint("TOPLEFT", 0, 0)
-            bar.edit = Pill(bar, 230, 28, i == 3 and "Modifier le menu rond" or "Modifier les sorts", function()
+            bar.edit = Pill(bar, 250, 32, i == 3 and "Modifier le menu rond" or "Modifier les sorts", function()
                 G.sub[i] = "edit"
                 G.Refresh()
             end)
@@ -185,8 +239,8 @@ function G.Build()
             bar:Hide()
             p.subbars[i] = bar
             local edit = CreateFrame("Frame", nil, p)
-            edit:SetPoint("TOPLEFT", 16, -158)
-            edit:SetSize(668, 410)
+            edit:SetPoint("TOPLEFT", 216, -116)
+            edit:SetSize(668, 470)
             edit:Hide()
             p.edits[i] = edit
         end
@@ -264,83 +318,6 @@ function G.Build()
         else addon.Note("aucun modèle : enregistre d'abord tes réglages sur ton personnage principal.") end
     end)
     prendre:SetPoint("TOPLEFT", 310, -388)
-    -- Partage en texte : une fenêtre avec une zone de texte, pour copier (Exporter) ou coller (Importer).
-    local function Fenetre()
-        if G.texte then return G.texte end
-        local f = CreateFrame("Frame", "StreamingTouchTexte", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        f:SetSize(580, 360)
-        f:SetPoint("CENTER")
-        f:SetFrameStrata("FULLSCREEN_DIALOG")
-        f:EnableMouse(true)
-        if f.SetBackdrop then
-            f:SetBackdrop({bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
-                edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", tile = true, tileSize = 32, edgeSize = 32,
-                insets = {left = 8, right = 8, top = 8, bottom = 8}})
-        end
-        f.titre = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        f.titre:SetPoint("TOP", 0, -18)
-        f.aide = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        f.aide:SetPoint("TOP", 0, -44)
-        f.aide:SetWidth(530)
-        local zone = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-        zone:SetPoint("TOPLEFT", 22, -78)
-        zone:SetPoint("BOTTOMRIGHT", -42, 56)
-        local eb = CreateFrame("EditBox", nil, zone)
-        eb:SetMultiLine(true)
-        eb:SetAutoFocus(false)
-        eb:SetMaxLetters(0)
-        eb:SetFontObject(ChatFontNormal)
-        eb:SetWidth(500)
-        eb:SetScript("OnEscapePressed", function() f:Hide() end)
-        zone:SetScrollChild(eb)
-        f.eb = eb
-        f.ok = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        f.ok:SetSize(170, 26)
-        f.ok:SetPoint("BOTTOMRIGHT", -26, 20)
-        local fermer = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        fermer:SetSize(120, 26)
-        fermer:SetPoint("BOTTOMLEFT", 26, 20)
-        fermer:SetText("Fermer")
-        fermer:SetScript("OnClick", function() f:Hide() end)
-        if UISpecialFrames then table.insert(UISpecialFrames, "StreamingTouchTexte") end
-        G.texte = f
-        return f
-    end
-    local exporter = Pill(a, 300, 30, "Exporter mes réglages (texte)", function()
-        local f = Fenetre()
-        f.titre:SetText("Exporter mes réglages")
-        f.aide:SetText("Tout le texte est sélectionné : Ctrl+C pour le copier, puis colle-le où tu veux."
-            .. " Sur un autre personnage ou un autre PC : « Importer des réglages ».")
-        f.eb:SetText(addon.Exporter())
-        f.ok:SetText("Tout sélectionner")
-        f.ok:SetScript("OnClick", function() f.eb:SetFocus() f.eb:HighlightText() end)
-        f:Show()
-        f.eb:SetFocus()
-        f.eb:HighlightText()
-    end)
-    exporter:SetPoint("TOPLEFT", 0, -424)
-    local importer = Pill(a, 300, 30, "Importer des réglages (texte)", function()
-        local f = Fenetre()
-        f.titre:SetText("Importer des réglages")
-        f.aide:SetText("Colle le texte (Ctrl+V), puis « Importer ». Les réglages de Streaming Touch de ce personnage"
-            .. " sont remplacés et l'interface se recharge. Texte d'une autre classe : les sorts de ta classe sont gardés.")
-        f.eb:SetText("")
-        f.ok:SetText("Importer")
-        f.ok:SetScript("OnClick", function()
-            if InCombatLockdown() then addon.Note("pas pendant un combat.") return end
-            local ok, info = addon.Importer(f.eb:GetText())
-            if ok then
-                f:Hide()
-                addon.Note("réglages importés" .. (info and (" (de " .. tostring(info) .. ")") or "") .. " : rechargement.")
-                ReloadUI()
-            else
-                addon.Note("import impossible : " .. tostring(info) .. ".")
-            end
-        end)
-        f:Show()
-        f.eb:SetFocus()
-    end)
-    importer:SetPoint("TOPLEFT", 310, -424)
     if StaticPopupDialogs then StaticPopupDialogs["STREAMINGTOUCH_PRENDRE_MODELE"] = {
         text = "Remplacer les réglages de Streaming Touch de ce personnage par ceux de ton modèle ?\n\nL'interface va se recharger.",
         button1 = "Oui", button2 = "Annuler", timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
@@ -533,41 +510,29 @@ function G.Build()
         spells.Apply()
         G.Refresh()
     end
-    z.free = Pill(z, 170, 32, "Affiché", function() Place("on") end, "Interface\\Icons\\Spell_Nature_RavenForm")
-    z.free:SetPoint("TOPLEFT", 0, -24)
-    z.off = Pill(z, 130, 32, "Masqué", function() Place("off") end)
+    -- 4.1.0 : l'arc est toujours autour du joystick et toujours affiché : seuls restent les réglages utiles.
+    z.free = Pill(z, 170, 36, "Affiché", function() Place("on") end, "Interface\\Icons\\Spell_Nature_RavenForm")
+    z.free:SetPoint("TOPLEFT", 0, -26)
+    z.off = Pill(z, 130, 36, "Masqué", function() Place("off") end)
     z.off:SetPoint("LEFT", z.free, "RIGHT", 8, 0)
-    local function Mode(open)
-        StreamingTouchDB.spellRingOff = nil
-        spells.Config().open = open
-        spells.Build()
-        spells.Apply()
-        G.Refresh()
-    end
-    z.touch = Pill(z, 150, 28, "S'ouvre au toucher", function() Mode("key") end)
-    z.touch:SetPoint("TOPLEFT", 0, -62)
-    z.fixed = Pill(z, 150, 28, "Toujours affiché", function() Mode("fixed") end)
-    z.fixed:SetPoint("LEFT", z.touch, "RIGHT", 8, 0)
-    local function Layout(kind)
-        spells.Config().layout = kind
-        spells.Apply()
-        G.Refresh()
-    end
-    z.mobile = Pill(z, 160, 28, "Autour du joystick", function() Layout("joystick") end)
-    z.fan = Pill(z, 90, 28, "Éventail", function() Layout("fan") end)
-    z.fan:SetPoint("LEFT", z.mobile, "RIGHT", 6, 0)
-    z.round = Pill(z, 90, 28, "En rond", function() Layout("round") end)
-    z.round:SetPoint("LEFT", z.fan, "RIGHT", 6, 0)
-    z.note = Font(z, "GameFontDisableSmall", "")
-    z.note:SetPoint("TOPLEFT", 0, -98)
-    z.note:SetWidth(600)
-    z.note:SetJustifyH("LEFT")
-    local edit = Pill(z, 250, 30, "Modifier les sorts", function()
+    Section(z, "Les sorts de l'arc", 0, -76, 600)
+    local edit = Pill(z, 300, 40, "Modifier les sorts", function()
         G.sub[4] = "edit"
         G.Refresh()
     end, "Interface\\Icons\\Spell_Nature_RavenForm")
-    edit:SetPoint("TOPLEFT", 0, -120)
-    z.size = Stepper(z, 262, -120, function()
+    edit:SetPoint("TOPLEFT", 0, -100)
+    z.ringAdvice = Pill(z, 220, 40, "Sorts conseillés", function(self)
+        Armed(self, "Sorts conseillés", function()
+            local cfg = spells.Config()
+            local fresh = spells.Fresh()
+            cfg.pages, cfg.v = fresh.pages, fresh.v
+            spells.ed = {kind = "page", page = 1, mode = "props", cat = 1, actStart = 0, iconStart = 0}
+            spells.Apply()
+        end)
+    end)
+    z.ringAdvice:SetPoint("LEFT", edit, "RIGHT", 10, 0)
+    Section(z, "Taille", 0, -158, 600)
+    z.size = Stepper(z, 0, -182, function()
         local cfg = spells.Config()
         cfg.scale = math.max(.5, (cfg.scale or 1) - .1)
         spells.Apply()
@@ -582,32 +547,15 @@ function G.Build()
         spells.Apply()
         G.Refresh()
     end)
-    local back = Pill(z, 250, 28, "Remettre à sa place", function()
-        local cfg = spells.Config()
-        cfg.pos, cfg.stickR, cfg.gap, cfg.arrowPos, cfg.arcFrom, cfg.arcTo = nil, nil, nil, nil, nil, nil
-        spells.Apply()
-        G.Refresh()
-    end)
-    back:SetPoint("TOPLEFT", 0, -158)
-    z.ringAdvice = Pill(z, 200, 28, "Sorts conseillés", function(self)
-        Armed(self, "Sorts conseillés", function()
-            local cfg = spells.Config()
-            local fresh = spells.Fresh()
-            cfg.pages, cfg.v = fresh.pages, fresh.v
-            spells.ed = {kind = "page", page = 1, mode = "props", cat = 1, actStart = 0, iconStart = 0}
-            spells.Apply()
-        end)
-    end)
-    z.ringAdvice:SetPoint("LEFT", back, "RIGHT", 8, 0)
-    -- Autour du joystick : caler l'arc sur le joystick CAM, et son écart.
-    z.calib = Pill(z, 250, 32, "Caler sur le joystick", function()
+    Section(z, "Place autour du joystick", 0, -236, 600)
+    z.calib = Pill(z, 300, 40, "Caler sur le joystick", function()
         p:Hide()
         spells.Calibrate(function() if not InCombatLockdown() then G.Open(4) end end)
     end, "Interface\\Icons\\Ability_Hunter_SniperShot")
-    z.calib:SetPoint("TOPLEFT", 0, -198)
+    z.calib:SetPoint("TOPLEFT", 0, -260)
     z.gapLabel = Font(z, "GameFontNormalSmall", "Écart", 1, .82, .32)
-    z.gapLabel:SetPoint("TOPLEFT", 270, -207)
-    z.gap = Stepper(z, 316, -198, function()
+    z.gapLabel:SetPoint("TOPLEFT", 320, -274)
+    z.gap = Stepper(z, 370, -264, function()
         local cfg = spells.Config()
         cfg.gap = math.max(-40, (tonumber(cfg.gap) or 0) - 8)
         spells.Apply()
@@ -618,36 +566,18 @@ function G.Build()
         spells.Apply()
         G.Refresh()
     end)
-    -- Début et fin de l'arc : « + » fait glisser le sort dans le sens des aiguilles d'une montre.
-    local function Arc(field, delta)
-        local cfg = spells.Config()
-        local from = tonumber(cfg.arcFrom) or spells.ARC_FROM
-        local to = tonumber(cfg.arcTo) or spells.ARC_TO
-        if field == "arcFrom" then from = from + delta else to = to + delta end
-        if math.abs(to - from) < 20 or math.abs(to - from) > 300 then return end
-        cfg.arcFrom, cfg.arcTo = from, to
-        spells.Apply()
-        G.Refresh()
-    end
-    z.fromLabel = Font(z, "GameFontNormalSmall", "Début", 1, .82, .32)
-    z.fromLabel:SetPoint("TOPLEFT", 0, -247)
-    z.from = Stepper(z, 60, -238, function() Arc("arcFrom", 5) end, function() Arc("arcFrom", -5) end)
-    z.toLabel = Font(z, "GameFontNormalSmall", "Fin", 1, .82, .32)
-    z.toLabel:SetPoint("TOPLEFT", 270, -247)
-    z.to = Stepper(z, 316, -238, function() Arc("arcTo", 5) end, function() Arc("arcTo", -5) end)
-    z.move = Pill(z, 250, 32, "Déplacer l'arc", function()
+    z.move = Pill(z, 300, 40, "Déplacer l'arc", function()
         p:Hide()
         spells.StartMove(function() if not InCombatLockdown() then G.Open(4) end end)
     end, "Interface\\Icons\\Ability_Rogue_Sprint")
-    z.move:SetPoint("TOPLEFT", 0, -278)
-    -- Flèches de page (à côté de l'arc) : affichées ou non. Sans elles : Couche 2 et page de combat.
-    z.arrows = Pill(z, 230, 32, "Flèches de page : oui", function()
+    z.move:SetPoint("TOPLEFT", 0, -312)
+    local back = Pill(z, 280, 40, "Remettre à sa place", function()
         local cfg = spells.Config()
-        cfg.arrowsOff = not cfg.arrowsOff or nil
+        cfg.pos, cfg.stickR, cfg.gap, cfg.arrowPos, cfg.arcFrom, cfg.arcTo = nil, nil, nil, nil, nil, nil
         spells.Apply()
         G.Refresh()
     end)
-    z.arrows:SetPoint("TOPLEFT", 270, -278)
+    back:SetPoint("LEFT", z.move, "RIGHT", 10, 0)
 
     -- 5. Chat : place, largeur, lignes, taille du texte, fond.
     local c = p.pages[5]
@@ -858,34 +788,8 @@ function G.Refresh()
     local off = db.spellRingOff and true or false
     z.free:Paint(not off)
     z.off:Paint(off)
-    z.touch:Paint(not off and spellCfg.open ~= "fixed")
-    local fixedNow = not off and spellCfg.open == "fixed"
-    local layout = spellCfg.layout
-    local isMobile = layout == nil or layout == "joystick" or layout == "mobile" or layout == "arc"
-    z.mobile:ClearAllPoints()
-    z.mobile:SetPoint("TOPLEFT", 314, -62)
-    local hug = fixedNow and isMobile
-    for _, w in ipairs({z.calib, z.gapLabel, z.gap, z.gap.minus, z.gap.plus, z.fromLabel, z.from, z.from.minus,
-        z.from.plus, z.toLabel, z.to, z.to.minus, z.to.plus, z.move}) do w:SetShown(hug) end
     local gap = tonumber(spellCfg.gap) or 0
     z.gap:SetText((gap > 0 and "+" or "") .. gap)
-    local sp = addon.spells
-    for _, e in ipairs({{z.from, spellCfg.arcFrom, sp.ARC_FROM}, {z.to, spellCfg.arcTo, sp.ARC_TO}}) do
-        local v = math.floor(e[3] - (tonumber(e[2]) or e[3]) + .5)
-        e[1]:SetText((v > 0 and "+" or "") .. v .. "°")
-    end
-    for _, b in ipairs({z.mobile, z.fan, z.round}) do b:SetShown(fixedNow) end
-    z.mobile:Paint(isMobile)
-    z.fan:Paint(layout == "fan")
-    z.round:Paint(layout == "round")
-    z.fixed:Paint(not off and spellCfg.open == "fixed")
-    z.arrows:SetShown(fixedNow)
-    z.arrows.text:SetText(spellCfg.arrowsOff and "Flèches de page : non" or "Flèches de page : oui")
-    z.arrows:Paint(not spellCfg.arrowsOff)
-    z.note:SetText(off and "Le rond de sorts n'est plus à l'écran."
-        or hug and "Autour du joystick CAM. Flèches : page précédente / suivante ; glisse une flèche pour la mettre où tu veux. « Caler sur le joystick » : son cercle, puis ton premier et ton dernier sort."
-        or spellCfg.open == "fixed" and "Les sorts restent autour du bouton Sorts : touche-le pour passer à la page suivante."
-        or "Touche le bouton Sorts pour ouvrir le rond, touche un sort pour le lancer.")
     z.size:SetText(Percent(spellCfg.scale))
     local c = p.pages[5]
     c.width:SetText(Percent(tonumber(db.chatWidth) or 1))
@@ -906,10 +810,9 @@ function G.Open(tab)
     if InCombatLockdown() then addon.Say("réglages hors combat.") return end
     if not G.panel then G.Build() end
     G.tab = tab or G.tab
-    local p = G.panel
-    p:SetSize(700, 580)
-    p:SetScale(math.min(1, UIParent:GetHeight() * .96 / 580, UIParent:GetWidth() * .96 / 700))
+    G.Fit()
     G.chatAlpha = nil
+    local p = G.panel
     p:Show()
     G.Refresh()
 end
@@ -929,246 +832,4 @@ function G.Toggle()
     if G.panel and G.panel:IsShown() then G.panel:Hide() else G.Open() end
 end
 
-end
-
--- ==== 3.0.1 : les réglages façon Blizzard =================================================================
--- Même contenu, nouvel habit : la fenêtre des options du jeu (fond sombre et cadre doré), les catégories en
--- liste à gauche (comme les options de Blizzard), les boutons rouges et or du jeu, en plus grand pour le doigt.
-do
-local G = addon.settings
-if G then
-    local UP, DOWN, HL = "Interface\\Buttons\\UI-Panel-Button-Up", "Interface\\Buttons\\UI-Panel-Button-Down",
-        "Interface\\Buttons\\UI-Panel-Button-Highlight"
-    local ROW_HL = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
-    local GOLD, WHITE_TXT = {1, .82, 0}, {1, 1, 1}
-    local function HideBox(box)
-        if type(box) == "table" and box.parts then
-            for _, t in ipairs(box.parts) do t:SetAlpha(0) end
-        end
-    end
-    -- Le bouton du jeu en trois morceaux (les bouts gardent leur forme, le milieu s'étire).
-    local function Slices(b)
-        local h = b:GetHeight()
-        local cap = math.max(6, math.floor(h * 12 / 22 + .5))
-        local function piece(l, r)
-            local t = b:CreateTexture(nil, "BACKGROUND", nil, 3)
-            t:SetTexCoord(l, r, 0, .6875)
-            return t
-        end
-        b.bl, b.bm, b.br = piece(0, .09375), piece(.09375, .53125), piece(.53125, .625)
-        b.bl:SetPoint("TOPLEFT") b.bl:SetPoint("BOTTOMLEFT") b.bl:SetWidth(cap)
-        b.br:SetPoint("TOPRIGHT") b.br:SetPoint("BOTTOMRIGHT") b.br:SetWidth(cap)
-        b.bm:SetPoint("TOPLEFT", b.bl, "TOPRIGHT") b.bm:SetPoint("BOTTOMRIGHT", b.br, "BOTTOMLEFT")
-        b.bh = b:CreateTexture(nil, "BACKGROUND", nil, 4)
-        b.bh:SetTexture(HL)
-        b.bh:SetTexCoord(0, .625, 0, .6875)
-        b.bh:SetBlendMode("ADD")
-        b.bh:SetAllPoints()
-    end
-    local function SetArt(b, file)
-        for _, t in ipairs({b.bl, b.bm, b.br}) do t:SetTexture(file) end
-    end
-    local function BlizzButton(b)
-        HideBox(b.edge) HideBox(b.fill)
-        Slices(b)
-        -- 3.0.7 : activé = bouton vert avec une coche ; pas activé = le bouton rouge normal.
-        b.check = b:CreateTexture(nil, "OVERLAY", nil, 3)
-        b.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
-        b.check:SetSize(22, 22)
-        b.check:SetPoint("LEFT", 8, 0)
-        b.check:Hide()
-        function b:Look(on, hot, down)
-            SetArt(self, down and DOWN or UP)
-            self.bh:SetAlpha(hot and .35 or 0)
-            if on then for _, t in ipairs({self.bl, self.bm, self.br}) do t:SetVertexColor(.3, 1, .3) end
-            else for _, t in ipairs({self.bl, self.bm, self.br}) do t:SetVertexColor(1, 1, 1) end end
-            self.check:SetShown(on and true or false)
-        end
-        hooksecurefunc(b, "Paint", function(self, on)
-            local c = on and WHITE_TXT or GOLD
-            self.text:SetTextColor(c[1], c[2], c[3])
-        end)
-        if b.text.SetShadowOffset then b.text:SetShadowOffset(1, -1) end
-        b:Paint(b.on)
-    end
-    -- Une catégorie de la liste de gauche : texte doré, ligne surlignée quand elle est choisie.
-    local function BlizzCategory(b)
-        HideBox(b.edge) HideBox(b.fill)
-        for _, t in ipairs({b.bl, b.bm, b.br, b.bh, b.check}) do t:SetAlpha(0) end
-        b.row = b:CreateTexture(nil, "BACKGROUND", nil, 3)
-        b.row:SetTexture(ROW_HL)
-        b.row:SetBlendMode("ADD")
-        b.row:SetPoint("TOPLEFT", 0, -2)
-        b.row:SetPoint("BOTTOMRIGHT", 0, 2)
-        b.mark = b:CreateTexture(nil, "ARTWORK")
-        b.mark:SetColorTexture(1, .82, 0, 1)
-        b.mark:SetSize(3, b:GetHeight() - 10)
-        b.mark:SetPoint("LEFT", 0, 0)
-        function b:Look(on, hot)
-            self.row:SetAlpha(on and .85 or hot and .35 or 0)
-            self.mark:SetShown(on and true or false)
-        end
-        hooksecurefunc(b, "Paint", function(self, on)
-            local c = on and WHITE_TXT or GOLD
-            self.text:SetTextColor(c[1], c[2], c[3])
-        end)
-        if b.icon then b.icon:Show() b.text:ClearAllPoints() b.text:SetPoint("LEFT", b.icon, "RIGHT", 9, 0)
-        else b.text:ClearAllPoints() b.text:SetPoint("LEFT", 14, 0) end
-        b.text:SetFontObject(GameFontNormal)
-        b:Paint(b.on)
-    end
-    local function Tree(frame, depth, tabs)
-        if not frame or depth > 12 then return end
-        for _, c in ipairs({frame:GetChildren()}) do
-            if c.Look and c.Paint and c.edge and c.fill and c.text and not c.stBlizz2 and not tabs[c] then
-                c.stBlizz2 = true
-                pcall(BlizzButton, c)
-            end
-            Tree(c, depth + 1, tabs)
-        end
-    end
-    local function Skin()
-        local p = G.panel
-        if not p then return end
-        local tabs = {}
-        for _, b in ipairs(p.tabs or {}) do tabs[b] = true end
-        if not p.stBlizz then
-            p.stBlizz = true
-            HideBox(p.edge) HideBox(p.back)
-            if p.SetBackdrop then
-                p:SetBackdrop({bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
-                    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", tile = true, tileSize = 32, edgeSize = 32,
-                    insets = {left = 11, right = 12, top = 12, bottom = 11}})
-                p:SetBackdropColor(0, 0, 0, .92)
-            end
-            -- 4.0.2 : un fond plein sous le cadre doré : le jeu ne se voit plus à travers le menu.
-            local solid = p:CreateTexture(nil, "BACKGROUND", nil, -8)
-            solid:SetColorTexture(.04, .035, .03, .96)
-            solid:SetPoint("TOPLEFT", 10, -10)
-            solid:SetPoint("BOTTOMRIGHT", -10, 10)
-            p.solid = solid
-            -- Bandeau : le titre posé sur la bannière dorée du jeu.
-            for _, r in ipairs({p:GetChildren()}) do
-                if r.GetHeight and math.floor(r:GetHeight() + .5) == 56 and r ~= p.close then
-                    for _, t in ipairs({r:GetRegions()}) do
-                        if t.GetObjectType and t:GetObjectType() == "Texture" and t ~= p.logo then t:SetAlpha(0) end
-                    end
-                end
-            end
-            local banner = p:CreateTexture(nil, "ARTWORK")
-            banner:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Header")
-            banner:SetSize(360, 64)
-            banner:SetPoint("TOP", 0, 14)
-            p.banner = banner
-            if p.title then p.title:SetAlpha(0) end
-            local bt = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            bt:SetText("Streaming Touch")
-            bt:SetPoint("TOP", banner, "TOP", 0, -14)
-            -- Liste des catégories à gauche, dans un cadre en creux.
-            local side = CreateFrame("Frame", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
-            side:SetPoint("TOPLEFT", 16, -74)
-            side:SetSize(188, 506)
-            if side.SetBackdrop then
-                side:SetBackdrop({bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-                    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16,
-                    insets = {left = 4, right = 4, top = 4, bottom = 4}})
-                side:SetBackdropColor(.06, .05, .03, .75)
-                side:SetBackdropBorderColor(.75, .6, .3, .9)
-            end
-            side:SetFrameLevel(p:GetFrameLevel() + 1)
-            p.side = side
-            local k = 0
-            for i, b in ipairs(p.tabs) do
-                if b:IsShown() or i ~= 2 then
-                    if i ~= 2 then
-                        b:ClearAllPoints()
-                        b:SetSize(176, 40)
-                        b:SetPoint("TOPLEFT", side, "TOPLEFT", 6, -8 - k * 42)
-                        b:SetFrameLevel(side:GetFrameLevel() + 2)
-                        k = k + 1
-                    end
-                end
-                pcall(BlizzCategory, b)
-            end
-            -- Le contenu à droite de la liste.
-            local function Move(frame, dy)
-                if not frame then return end
-                local _, _, _, x, y = frame:GetPoint(1)
-                if not y then return end
-                frame:ClearAllPoints()
-                frame:SetPoint("TOPLEFT", p, "TOPLEFT", 216, y + dy)
-            end
-            for i = 1, #p.pages do
-                Move(p.pages[i], 42)
-                if p.subbars[i] then Move(p.subbars[i], 42) end
-                if p.edits[i] then Move(p.edits[i], 42) end
-            end
-        end
-        Tree(p, 0, tabs)
-        p:SetSize(900, 600)
-        p:SetScale(math.min(1, UIParent:GetHeight() * .96 / 600, UIParent:GetWidth() * .96 / 900))
-    end
-    G.SkinBlizzard = Skin
-    -- 4.0.0 : l'habit est remis après chaque Refresh (G.Open en fait un) : plus de seconde définition de G.Open.
-    hooksecurefunc(G, "Refresh", function() pcall(Skin) end)
-end
-end
-
--- 3.0.2 : le tri des réglages. L'arc est toujours autour du joystick et toujours affiché : ses anciens
--- choix (au toucher, éventail, en rond, début/fin, flèches) et le partage en texte quittent le menu.
-do
-    local G = addon.settings
-    local function Compact(z, rules)
-        for _, list in ipairs({{z:GetChildren()}, {z:GetRegions()}}) do
-            for _, o in ipairs(list) do
-                if o.GetNumPoints and o:GetNumPoints() == 1 then
-                    local pt, rel, rp, x, y = o:GetPoint(1)
-                    if rel == z and pt == "TOPLEFT" and y then
-                        if not o.stY or math.abs(y - (o.stY + (o.stShift or 0))) > .5 then o.stY = y end
-                        local shift = 0
-                        for _, r in ipairs(rules) do if o.stY <= r[1] then shift = r[2] end end
-                        o.stShift = shift
-                        o:ClearAllPoints()
-                        o:SetPoint(pt, rel, rp, x, o.stY + shift)
-                    end
-                end
-            end
-        end
-    end
-    local function Tri()
-        local p = G and G.panel
-        if not p or not p.pages then return end
-        local z = p.pages[4]
-        if z then
-            for _, k in ipairs({"touch", "fixed", "mobile", "fan", "round", "note", "fromLabel", "toLabel", "arrows"}) do
-                if z[k] then z[k]:Hide() end
-            end
-            for _, s in ipairs({z.from, z.to}) do
-                if s then s:Hide() if s.minus then s.minus:Hide() end if s.plus then s.plus:Hide() end end
-            end
-            local function At(o, x, y) if o then o:ClearAllPoints() o:SetPoint("TOPLEFT", z, "TOPLEFT", x, y) end end
-            local function Named(txt)
-                for _, o in ipairs({z:GetChildren()}) do
-                    local s = o.text and o.text.GetText and o.text:GetText()
-                    if s == txt then return o end
-                end
-            end
-            At(z.free, 0, -30)
-            At(Named("Modifier les sorts"), 0, -84)
-            if z.size and z.size.minus then At(z.size.minus, 330, -84) end
-            At(Named("Remettre à sa place"), 0, -134)
-            At(z.calib, 0, -184)
-            if z.gapLabel then At(z.gapLabel, 270, -193) end
-            if z.gap and z.gap.minus then At(z.gap.minus, 330, -184) end
-            At(z.move, 0, -234)
-        end
-        local a = p.pages[1]
-        if a then
-            for _, o in ipairs({a:GetChildren()}) do
-                local txt = o.text and o.text.GetText and o.text:GetText()
-                if txt and (txt:find("^Exporter") or txt:find("^Importer")) then o:Hide() end
-            end
-        end
-    end
-    if G and G.Refresh then hooksecurefunc(G, "Refresh", function() pcall(Tri) end) end
 end
