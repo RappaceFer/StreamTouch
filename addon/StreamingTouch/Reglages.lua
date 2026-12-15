@@ -26,42 +26,9 @@ local function Font(parent, template, text, r, g, b)
     return f
 end
 
--- Bouton arrondi : bleu nuit, doré quand il est choisi, plus clair sous le doigt.
+-- 4.0.1 : le bouton du jeu (Style.lua), directement : plus de bouton bleu nuit repeint après coup.
 local function Pill(parent, width, height, text, onClick, icon)
-    local b = CreateFrame("Button", nil, parent)
-    b:SetSize(width, height)
-    Capsule(b, height)
-    b.text = Font(b, "GameFontHighlight", text)
-    if icon then
-        -- Icône ronde au bout gauche de la pilule.
-        b.icon = b:CreateTexture(nil, "ARTWORK")
-        b.icon:SetTexture(icon)
-        b.icon:SetTexCoord(.08, .92, .08, .92)
-        b.icon:SetSize(height - 10, height - 10)
-        b.icon:SetPoint("LEFT", 5, 0)
-        if b.CreateMaskTexture then
-            local mask = b:CreateMaskTexture()
-            mask:SetTexture(DISC, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-            mask:SetAllPoints(b.icon)
-            b.icon:AddMaskTexture(mask)
-        end
-        b.text:SetPoint("LEFT", b.icon, "RIGHT", 7, 0)
-    else
-        b.text:SetPoint("CENTER")
-    end
-    function b:Paint(on)
-        self.on = on
-        self:Look(on)
-        local t = addon.Theme()
-        if on then self.text:SetTextColor(unpack(t.onText)) else self.text:SetTextColor(unpack(t.text)) end
-    end
-    b:SetScript("OnMouseDown", function(self) self:Look(self.on, true, true) end)
-    b:SetScript("OnMouseUp", function(self) self:Paint(self.on) end)
-    b:SetScript("OnEnter", function(self) self:Look(self.on, true) end)
-    b:SetScript("OnLeave", function(self) self:Paint(self.on) end)
-    b:SetScript("OnClick", onClick)
-    b:Paint(false)
-    return b
+    return addon.UI.Button(parent, width, height, text, onClick, icon)
 end
 
 local function Section(parent, text, x, y, width)
@@ -1027,6 +994,7 @@ if G then
     -- Une catégorie de la liste de gauche : texte doré, ligne surlignée quand elle est choisie.
     local function BlizzCategory(b)
         HideBox(b.edge) HideBox(b.fill)
+        for _, t in ipairs({b.bl, b.bm, b.br, b.bh, b.check}) do t:SetAlpha(0) end
         b.row = b:CreateTexture(nil, "BACKGROUND", nil, 3)
         b.row:SetTexture(ROW_HL)
         b.row:SetBlendMode("ADD")

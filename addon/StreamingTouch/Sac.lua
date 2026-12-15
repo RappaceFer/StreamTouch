@@ -123,8 +123,9 @@ local function TC(key) return addon.TC(key) end
 
 -- Verre fumé : les couleurs des deux fenêtres.
 local GLASS = {
-    shadow = {0, 0, 0, .25}, edge = {.92, .78, .5, .42}, back = {.015, .02, .035, .46}, head = {.05, .06, .1, .38},
-    cell = {.12, .13, .19, .30}, cellIn = {.02, .025, .04, .42}, emptyEdge = {.75, .7, .6, .22},
+    -- 4.0.1 : plus opaque (avant .46) : le chat et le décor ne se lisent plus à travers la fenêtre.
+    shadow = {0, 0, 0, .35}, edge = {.92, .78, .5, .6}, back = {.015, .02, .035, .9}, head = {.05, .06, .1, .75},
+    cell = {.12, .13, .19, .55}, cellIn = {.02, .025, .04, .7}, emptyEdge = {.75, .7, .6, .3},
 }
 
 local function QualityColor(q)
@@ -586,7 +587,10 @@ function K.BankTabs(w, gridH)
             if d then
                 b:ClearAllPoints()
                 b:SetPoint("LEFT", f.slotsRow, "LEFT", (i - 1) * 50, 0)
-                b.icon:SetTexture(d.icon or "Interface\\Icons\\INV_Misc_Bag_08")
+                -- 4.0.1 : un onglet sans icône choisie (point d'interrogation du jeu) prend celle d'un sac.
+            local ic = d.icon
+            if not ic or ic == 0 or ic == 134400 or ic == "" then ic = "Interface\\Icons\\INV_Misc_Bag_08" end
+            b.icon:SetTexture(ic)
                 b.name = d.name
                 local bag = d.ID or (first + i - 1)
                 local okN, n = pcall((C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots, bag)
