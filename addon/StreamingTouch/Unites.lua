@@ -448,8 +448,7 @@ end
 local function Row(f, which)
     local row = f[which]
     if not row then
-        row = CreateFrame("Frame", nil, UIParent)
-        row:SetFrameStrata("LOW")
+        row = CreateFrame("Frame", nil, f)
         row.icons = {}
         f[which] = row
     end
@@ -473,7 +472,6 @@ function U.Auras(f)
     for _, which in ipairs({"debuffs", "buffs"}) do
         local where = Where(f, which)
         local row = Row(f, which)
-        row:SetFrameStrata(f:GetFrameStrata())
         if where == "non" or not f:IsShown() or not UnitExists(f.unit) or not C_UnitAuras then
             row:Hide()
         else
@@ -521,7 +519,6 @@ function U.Auras(f)
             end
             for j = n + 1, #row.icons do row.icons[j]:Hide() end
             row:SetSize(math.max(1, n * (size + 3)), size)
-            row:SetScale(f:GetScale())
             row:ClearAllPoints()
             if where == "dessus" then
                 row:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, top)
@@ -665,7 +662,6 @@ function U.Test(on)
                 if not UC(f.key).off then RegisterUnitWatch(f) end
             end
         end
-        for _, which in ipairs({"buffs", "debuffs"}) do if f[which] then f[which]:SetFrameStrata(f:GetFrameStrata()) end end
         if f:IsShown() then pcall(U.Full, f) end
     end
 end
@@ -678,7 +674,8 @@ function U.StartMove(done)
         local o = f.mover
         if not o then
             o = CreateFrame("Frame", nil, UIParent)
-            o:SetFrameStrata("DIALOG")
+            o:SetFrameStrata("TOOLTIP")
+            o:SetToplevel(true)
             o:EnableMouse(true)
             o.tex = o:CreateTexture(nil, "OVERLAY")
             o.tex:SetAllPoints()
@@ -707,14 +704,18 @@ function U.StartMove(done)
             f.mover = o
         end
         o:ClearAllPoints()
-        o:SetAllPoints(f)
+        -- Au moins 60 x 44 pour le doigt, même sur un petit cadre.
+        o:SetPoint("CENTER", f, "CENTER")
+        local k = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        o:SetSize(math.max(60, f:GetWidth() * k), math.max(44, f:GetHeight() * k))
+        o:SetFrameLevel(9000)
         o:SetShown(not UC(f.key).off)
     end
     -- Un bouton « Terminé » au milieu de l'écran.
     local fin = U.finish
     if not fin then
         fin = addon.UI.Button(UIParent, 200, 44, "Terminé", function() U.EndMove() end)
-        fin:SetFrameStrata("DIALOG")
+        fin:SetFrameStrata("TOOLTIP")
         fin:SetPoint("TOP", UIParent, "TOP", 0, -120)
         U.finish = fin
     end

@@ -132,7 +132,17 @@ function G.Fit()
     local p = G.panel
     if not p then return end
     local k = math.min(UIParent:GetHeight() * .96 / 600, UIParent:GetWidth() * .96 / 900)
-    p:SetScale(math.max(.5, math.min(2, k)))
+    k = math.max(.5, math.min(2, k))
+    p:ClearAllPoints()
+    if G.see then
+        -- Réduit : un peu plus de la moitié de la hauteur de l'écran, collé en haut.
+        k = k * .55
+        p:SetScale(k)
+        p:SetPoint("TOP", UIParent, "TOP", 0, -4 / k)
+    else
+        p:SetScale(k)
+        p:SetPoint("CENTER")
+    end
 end
 
 function G.Build()
@@ -180,17 +190,20 @@ function G.Build()
     close:SetPoint("TOPRIGHT", -8, -8)
     close:SetScript("OnClick", function() p:Hide() end)
     p.close = close
-    -- 4.5.0 : « Voir derrière » : le menu devient presque transparent (on voit ce qu'on règle) ; on le touche encore.
-    p.see = Pill(p, 190, 38, "Voir derrière", function(self)
+    -- 4.5.1 : « Réduire » : le menu rapetisse et monte en haut de l'écran (on voit ce qu'on règle dessous).
+    p.see = Pill(p, 170, 38, "Réduire", function(self)
         G.see = not G.see
-        p:SetAlpha(G.see and .3 or 1)
+        self.text:SetText(G.see and "Agrandir" or "Réduire")
+        G.Fit()
         self:Paint(G.see)
     end, "Interface\\Icons\\INV_Misc_Spyglass_02")
     p.see:SetPoint("RIGHT", close, "LEFT", -12, 0)
     p:HookScript("OnHide", function()
+        if not G.see then return end
         G.see = nil
-        p:SetAlpha(1)
+        p.see.text:SetText("Réduire")
         p.see:Paint(false)
+        G.Fit()
     end)
 
     -- Catégories, en liste à gauche dans un cadre en creux.
