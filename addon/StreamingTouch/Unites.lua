@@ -190,7 +190,7 @@ U.disp:SetScript("OnEvent", function(_, e, unit)
             elseif kind == "pp" then
                 pcall(U.Power, f)
                 if f.key == "player" then pcall(U.ClassPower) end
-            elseif kind == "aura" then pcall(U.Auras, f)
+            elseif kind == "aura" then -- le conteneur du jeu suit les effets lui-même
             else pcall(U.Full, f) end
         end
     end
@@ -532,6 +532,50 @@ local function Bottom(f)
     end
     return low
 end
+-- 4.6.1 : un conteneur d'effets du jeu par rangée. Le jeu choisit, dessine et met à jour les icônes
+-- (temps restant, charges, description au toucher), même en combat et sur les ennemis. On choisit le filtre,
+-- le nombre, la taille et la place ; on habille chaque icône à sa création.
+local function Container(f, which, filter, max, size)
+    local key = "c_" .. which
+    local sig = filter .. ":" .. max .. ":" .. size
+    local c = f[key]
+    if c and c.sig == sig then return c end
+    if c then
+        pcall(c.SetEnabled, c, false)
+        c:Hide()
+        f[key] = nil
+    end
+    local ok, cont = pcall(CreateFrame, "AuraContainer", nil, f, "CustomAuraContainerTemplate")
+    if not ok or type(cont) ~= "table" or not cont.AddAuraGroup then return nil end
+    cont.sig, cont.unit = sig, f.unit
+    pcall(cont.SetSize, cont, size, size)
+    pcall(cont.SetUnit, cont, f.unit)
+    pcall(cont.AddAuraGroup, cont, "st" .. which, filter, {
+        maxFrameCount = max,
+        initializeFrame = function(btn)
+            pcall(btn.SetSize, btn, size, size)
+            local edge = btn:CreateTexture(nil, "BACKGROUND")
+            edge:SetColorTexture(0, 0, 0, .85)
+            edge:SetPoint("TOPLEFT", -1, 1)
+            edge:SetPoint("BOTTOMRIGHT", 1, -1)
+            local icon = btn:CreateTexture(nil, "ARTWORK")
+            icon:SetAllPoints()
+            icon:SetTexCoord(.08, .92, .08, .92)
+            pcall(btn.SetIcon, btn, icon)
+            local time = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+            time:SetPoint("BOTTOM", btn, "BOTTOM", 0, -2)
+            if not pcall(btn.SetDurationText, btn, time, {}) then pcall(btn.SetDurationText, btn, time) end
+            local count = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+            count:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 2, 2)
+            if not pcall(btn.SetApplicationCount, btn, count, {}) then
+                pcall(btn.SetApplicationCount, btn, {fontString = count})
+            end
+        end,
+    })
+    pcall(cont.SetEnabled, cont, true)
+    f[key] = cont
+    return cont
+end
 function U.Auras(f)
     if not f or not f.unit then return end
     local cfg = UC(f.key)
@@ -540,72 +584,41 @@ function U.Auras(f)
     local top = 18
     local castWhere = U.CastWhere and U.CastWhere(f) or "non"
     if castWhere == "dessus" then top = top + U.CastHeight(f) + 8 end
+    local below
     for _, which in ipairs({"debuffs", "buffs"}) do
         local where = Where(f, which)
-        local row = Row(f, which)
-        if where == "non" or not f:IsShown() or not UnitExists(f.unit) or not C_UnitAuras then
-            row:Hide()
+        local c = f["c_" .. which]
+        if where == "non" then
+            if c then pcall(c.SetEnabled, c, false) c:Hide() end
         else
             local filter = which == "buffs" and "HELPFUL" or "HARMFUL"
             if which == "debuffs" and f.key == "target" and cfg.mine ~= false then filter = "HARMFUL|PLAYER" end
-            local n = 0
-            for i, a in ipairs(U.AuraList(f.unit, filter, max)) do
-                if n >= max then break end
-                n = n + 1
-                local b = row.icons[n] or NewIcon(row, n, size)
-                b:SetSize(size, size)
-                b.unit, b.index, b.filter, b.id = f.unit, i, filter, a.auraInstanceID
-                pcall(b.icon.SetTexture, b.icon, a.icon)
-                -- Le nombre de charges (le jeu l'écrit lui-même, même secret).
-                local shown = false
-                if C_UnitAuras.GetAuraApplicationDisplayCount and a.auraInstanceID then
-                    local ok2, txt = pcall(C_UnitAuras.GetAuraApplicationDisplayCount, f.unit, a.auraInstanceID, 2, 99)
-                    if ok2 then shown = pcall(b.count.SetText, b.count, txt) end
+            c = Container(f, which, filter, max, size)
+            if c then
+                -- L'aperçu change l'unité montrée : le conteneur suit.
+                if c.unit ~= f.unit then
+                    c.unit = f.unit
+                    pcall(c.SetUnit, c, f.unit)
                 end
-                if not shown and not pcall(function() b.count:SetText((a.applications or 0) > 1 and a.applications or "") end) then
-                    b.count:SetText("")
-                end
-                -- Le temps qui reste : la roue du jeu (et ses chiffres).
-                local done = false
-                if C_UnitAuras.GetAuraDuration and b.cd.SetCooldownFromDurationObject and a.auraInstanceID then
-                    local ok3, d = pcall(C_UnitAuras.GetAuraDuration, f.unit, a.auraInstanceID)
-                    if ok3 and d then done = pcall(b.cd.SetCooldownFromDurationObject, b.cd, d) end
-                end
-                if not done then
-                    if not pcall(function()
-                        if a.duration and a.duration > 0 then b.cd:SetCooldown(a.expirationTime - a.duration, a.duration)
-                        else b.cd:Clear() end
-                    end) then pcall(b.cd.Clear, b.cd) end
-                end
-                -- Bord : la couleur du type de l'affaiblissement (magie bleu, poison vert…).
-                local c
-                if which == "debuffs" then pcall(function() c = U.DISPEL[a.dispelName or "none"] end) end
-                c = c or (which == "debuffs" and {r = .8, g = 0, b = 0} or {r = .35, g = .35, b = .35})
-                b.border:SetVertexColor(c.r, c.g, c.b, 1)
-                b:ClearAllPoints()
-                b:SetPoint("LEFT", row, "LEFT", (n - 1) * (size + 3), 0)
-                b:Show()
-            end
-            for j = n + 1, #row.icons do row.icons[j]:Hide() end
-            row:SetSize(math.max(1, n * (size + 3)), size)
-            row:ClearAllPoints()
-            if where == "dessus" then
-                row:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, top)
-                top = top + size + 4
-            else
-                if castWhere == "dessous" and f.cast then
-                    row:SetPoint("TOPLEFT", f.cast.slot, "BOTTOMLEFT", 0, -5)
+                pcall(c.SetEnabled, c, true)
+                c:Show()
+                c:ClearAllPoints()
+                if where == "dessus" then
+                    c:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, top)
+                    top = top + size + 4
+                elseif below then
+                    c:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -4)
+                elseif castWhere == "dessous" and f.cast then
+                    c:SetPoint("TOPLEFT", f.cast.slot, "BOTTOMLEFT", 0, -5)
                 else
-                    row:SetPoint("TOPLEFT", Bottom(f), "BOTTOMLEFT", 0, -5)
+                    c:SetPoint("TOPLEFT", Bottom(f), "BOTTOMLEFT", 0, -5)
                 end
+                if where == "dessous" then below = c end
+                pcall(c.UpdateAllAuras, c)
             end
-            row:SetShown(n > 0)
         end
-    end
-    -- Deux rangées « dessous » : la seconde sous la première.
-    if Where(f, "buffs") == "dessous" and Where(f, "debuffs") == "dessous" and f.debuffs and f.debuffs:IsShown() then
-        f.buffs:ClearAllPoints()
-        f.buffs:SetPoint("TOPLEFT", f.debuffs, "BOTTOMLEFT", 0, -4)
+        -- Les anciennes rangées d'icônes à nous ne servent plus.
+        if f[which] then f[which]:Hide() end
     end
 end
 
