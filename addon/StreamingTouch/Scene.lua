@@ -8,6 +8,7 @@
 -- sur l'arc, et l'onglet « Ambiance » de /stouch règle tout (avec le thème de l'interface).
 -- Rien de tout ça ne touche aux boutons sécurisés : marche aussi en plein combat.
 local _, addon = ...
+local pcall = addon.pcall or pcall
 if not addon or not addon.enabled then return end
 
 local Sc = {fade = {}, hid = {}, procs = {}}
@@ -746,90 +747,6 @@ function Sc.FramesBottom()
     Sc.Config().framesBottomV1 = true
 end
 
--- ===== Sacs : jamais sous l'arc de sorts ======================================================
--- Après que le jeu a placé les sacs, s'ils mordent sur l'arc (ou la barre « Divers »), on les décale
--- vers la gauche, juste ce qu'il faut. Hors combat seulement (fenêtres du jeu).
-local function ScreenLeft(f)
-    local l = f and f.GetLeft and f:GetLeft()
-    if not l then return end
-    return l * f:GetEffectiveScale()
-end
-function Sc.ArcLeft()
-    local left
-    local function take(b)
-        if b and b.IsVisible and b:IsVisible() and (b:GetAlpha() or 0) > .05 then
-            local l = ScreenLeft(b)
-            if l then left = left and math.min(left, l) or l end
-        end
-    end
-    local S = addon.spells
-    if S and S.pool then
-        for i = 1, S.used or 0 do take(S.pool[i]) end
-        for _, a in ipairs(S.arrows or {}) do take(a) end
-    end
-    local Q = addon.barre
-    if Q then
-        take(Q.handle)
-        for _, b in ipairs(Q.buttons or {}) do take(b) end
-    end
-    return left
-end
-local function BagFrames()
-    local list = {}
-    local combined = _G.ContainerFrameCombinedBags
-    if combined and combined:IsShown() then list[#list + 1] = combined end
-    for i = 1, (NUM_CONTAINER_FRAMES or 13) do
-        local f = _G["ContainerFrame" .. i]
-        if f and f:IsShown() then list[#list + 1] = f end
-    end
-    return list
-end
-function Sc.PlaceBags()
-    -- 3.17 : plus de placement automatique, les sacs restent là où le jeu (ou toi) les met.
-    do return end
-    if not Sc.Config().bags or InCombatLockdown() then return end
-    local frames = BagFrames()
-    if #frames == 0 then return end
-    local arc = Sc.ArcLeft()
-    if not arc then return end
-    local right
-    for _, f in ipairs(frames) do
-        local r = f:GetRight()
-        if r then
-            r = r * f:GetEffectiveScale()
-            right = right and math.max(right, r) or r
-        end
-    end
-    local gap = 14 * UIParent:GetEffectiveScale()
-    if not right or right <= arc - gap then return end
-    local shift = right - (arc - gap)
-    for _, f in ipairs(frames) do
-        local s = f:GetEffectiveScale()
-        local l, b = f:GetLeft(), f:GetBottom()
-        if l and b then
-            local newLeft = math.max(8, l * s - shift) / s
-            pcall(function()
-                f:ClearAllPoints()
-                f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", newLeft * s / UIParent:GetEffectiveScale(), b * s / UIParent:GetEffectiveScale())
-            end)
-        end
-    end
-end
-function Sc.HookBags()
-    if Sc.bagsHooked then return end
-    Sc.bagsHooked = true
-    if type(UpdateContainerFrameAnchors) == "function" then
-        hooksecurefunc("UpdateContainerFrameAnchors", function() pcall(Sc.PlaceBags) end)
-    end
-    local function later() C_Timer.After(0, function() pcall(Sc.PlaceBags) end) end
-    local combined = _G.ContainerFrameCombinedBags
-    if combined then combined:HookScript("OnShow", later) end
-    for i = 1, (NUM_CONTAINER_FRAMES or 13) do
-        local f = _G["ContainerFrame" .. i]
-        if f then f:HookScript("OnShow", later) end
-    end
-end
-
 -- ===== Fenêtres du jeu au-dessus de l'arc =====================================================
 -- L'arc de sorts et la barre « Divers » passent dans la couche basse de l'interface : sacs, carte,
 -- talents, grimoire, marchand… s'ouvrent par-dessus et prennent le doigt. Le menu rond reste devant.
@@ -942,12 +859,11 @@ Sc.clock:SetScript("OnUpdate", function(self, elapsed)
     end
     pcall(Sc.Check)
     pcall(Sc.Guard)
-    pcall(Sc.Companion)
 end)
 
 Sc.events = CreateFrame("Frame")
 for _, ev in ipairs({"PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-    "PLAYER_TARGET_CHANGED", "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", "BAG_OPEN",
+    "PLAYER_TARGET_CHANGED", "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE",
     "PLAYER_XP_UPDATE", "UNIT_INVENTORY_CHANGED", "BAG_UPDATE_DELAYED"}) do
     pcall(Sc.events.RegisterEvent, Sc.events, ev)
 end
@@ -955,7 +871,6 @@ Sc.events:SetScript("OnEvent", function(_, event, arg)
     if event == "PLAYER_LOGIN" then
         Sc.Config()
         Sc.BuildVignette()
-        pcall(Sc.HookBags)
         -- L'arc se refait : les halos suivent les nouveaux boutons.
         if addon.spells and addon.spells.Layout then
             hooksecurefunc(addon.spells, "Layout", function()
@@ -1011,8 +926,6 @@ Sc.events:SetScript("OnEvent", function(_, event, arg)
     elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
         if arg then Sc.procs[arg] = nil end
         pcall(Sc.Glows)
-    elseif event == "BAG_OPEN" then
-        C_Timer.After(0, function() pcall(Sc.PlaceBags) end)
     end
 end)
 
@@ -1023,7 +936,6 @@ end
 function Sc.Toggle(key)
     local cfg = Sc.Config()
     cfg[key] = not cfg[key]
-    if key == "bags" and cfg.bags then pcall(Sc.PlaceBags) end
     if key == "procs" then pcall(Sc.Glows) end
     if key == "under" then pcall(Sc.Layers) end
     if key == "guideTop" then

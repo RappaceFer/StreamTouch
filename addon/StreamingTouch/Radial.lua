@@ -2,6 +2,7 @@
 -- Tout se modifie en jeu : appui long sur Menu, bouton « Modifier » au centre du rond, ou /strond.
 -- Les boutons sont sécurisés : cibler, familier, emotes et macros marchent aussi en combat.
 local _, addon = ...
+local pcall = addon.pcall or pcall
 if not addon or not addon.enabled then return end
 
 -- Textures : unie (teintée à la demande), masque rond, point d'interrogation.
@@ -3517,15 +3518,20 @@ end
 if R.opts.fixed then
     R.ranger = CreateFrame("Frame")
     R.ranger:SetScript("OnUpdate", function(self, elapsed)
-        self.tipWait = (self.tipWait or 0) - (elapsed or 0)
-        if self.tipWait <= 0 then
-            self.tipWait = .1
-            pcall(R.WatchTooltip)
+        if R.tipOwner then
+            self.tipWait = (self.tipWait or 0) - (elapsed or 0)
+            if self.tipWait <= 0 then
+                self.tipWait = .1
+                pcall(R.WatchTooltip)
+            end
         end
         self.wait = (self.wait or 0) - (elapsed or 0)
         if self.wait > 0 then return end
         self.wait = .2
-        pcall(R.UpdateRange)
+        -- 4.0.0 : sans cible, rien à mesurer (une dernière passe remet les boutons au clair).
+        local has = UnitExists("target")
+        if has or self.had then pcall(R.UpdateRange) end
+        self.had = has
     end)
 end
 R.events = CreateFrame("Frame")
@@ -4002,69 +4008,6 @@ function R.Drop(index, at)
     elseif #added == 0 then
         Say("déjà dans « " .. (page.name or "?") .. " ».")
     end
-end
--- 3.22 : un sort appris (nouveau piège, nouveau sort de classe) se pose tout seul sur l'arc : sur la
--- première page qui a de la place, sinon dans la barre Divers. Pas les passifs, pas l'onglet Général
--- (métiers, raciaux), pas un nouveau rang d'un sort déjà là (le meilleur rang est toujours lancé).
-function R.AutoLearn(id, tab)
-    do return end -- 3.0.8 : coupé (le sort se glisse du grimoire sur l'arc).
-    if not R.opts.fixed or not R.cfg or type(id) ~= "number" then return end
-    if (StreamingTouchDB or {}).autoLearnOff or tab == 1 then return end
-    if IsPassiveSpell then
-        local ok, passive = pcall(IsPassiveSpell, id)
-        if ok and passive then return end
-    end
-    local name = SpellName(id)
-    if not name or name == "" then return end
-    if InCombatLockdown() then
-        R.learnQueue = R.learnQueue or {}
-        R.learnQueue[#R.learnQueue + 1] = {id, tab}
-        return
-    end
-    local function same(it)
-        if type(it) ~= "table" then return false end
-        if it.a == "SPELL" and (it.spell == id or it.name == name or (it.spell and SpellName(it.spell) == name)) then return true end
-        return same(it.hold)
-    end
-    for _, page in ipairs(R.cfg.pages or {}) do
-        for _, it in ipairs(page.items or {}) do if same(it) then return end end
-    end
-    local Q = addon.barre
-    local qitems = Q and Q.Config and Q.Config().items
-    for _, it in ipairs(qitems or {}) do if same(it) then return end end
-    for _, page in ipairs(R.cfg.pages or {}) do
-        for _, it in ipairs(page.items or {}) do
-            local pair = not it.hold and R.PairFor(it)
-            if pair and pair.a == "SPELL" and SpellName(pair.spell) == name then
-                it.hold = {a = "SPELL", spell = id}
-                R.Apply()
-                Say("nouveau sort posé en second sort de « " .. (it.label or SpellName(it.spell) or "?") .. " » : " .. name .. ".")
-                return
-            end
-        end
-    end
-    local item = {a = "SPELL", spell = id, label = name}
-    local pair = R.PairFor(item)
-    local pname = pair and pair.a == "SPELL" and SpellName(pair.spell)
-    if pair and pname and not R.UsedNames(R.cfg)[pname] and R.Known(pair) then item.hold = {a = "SPELL", spell = pair.spell} end
-    for _, page in ipairs(R.cfg.pages or {}) do
-        if #page.items < R.MAXITEMS then
-            page.items[#page.items + 1] = item
-            R.Apply()
-            Say("nouveau sort posé sur l'arc (page « " .. (page.name or "?") .. " ») : " .. name .. ".")
-            return
-        end
-    end
-    if qitems and Q.MAX and #qitems < Q.MAX then
-        qitems[#qitems + 1] = item
-        pcall(Q.Layout)
-        Say("nouveau sort posé dans Divers : " .. name .. ".")
-    end
-end
-function R.FlushLearn()
-    local list = R.learnQueue
-    R.learnQueue = nil
-    for _, e in ipairs(list or {}) do pcall(R.AutoLearn, e[1], e[2]) end
 end
 -- Lâché sur un sort de l'arc : le nouveau prend sa place (l'ancien se pousse).
 -- 3.0.1 : un sort lâché sur une médaille : second sort du bouton de cette médaille.

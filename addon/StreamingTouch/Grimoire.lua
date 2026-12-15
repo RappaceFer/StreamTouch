@@ -3,6 +3,7 @@
 local _, addon = ...
 if not addon or not addon.enabled or not addon.U then return end
 local U = addon.U
+local pcall = addon.pcall or pcall
 local SpellName = U.SpellName
 local WalkBook = U.WalkBook
 local FlyoutSpells = U.FlyoutSpells

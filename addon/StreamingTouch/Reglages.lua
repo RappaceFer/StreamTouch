@@ -3,6 +3,7 @@
 local _, addon = ...
 if not addon or not addon.enabled or not addon.U then return end
 local U = addon.U
+local pcall = addon.pcall or pcall
 local DISC = U.DISC
 local Chat = U.Chat
 local RoundBox = U.RoundBox
@@ -959,9 +960,6 @@ function G.Toggle()
     if G.panel and G.panel:IsShown() then G.panel:Hide() else G.Open() end
 end
 
--- « Boutons du jeu » s'ouvre maintenant dans ce menu.
-S.Open = function() G.Open(4) end
-S.Refresh = function() G.Refresh() end
 end
 
 -- ==== 3.0.1 : les réglages façon Blizzard =================================================================
@@ -1135,11 +1133,7 @@ if G then
         p:SetScale(math.min(1, UIParent:GetHeight() * .96 / 600, UIParent:GetWidth() * .96 / 900))
     end
     G.SkinBlizzard = Skin
-    local open = G.Open
-    G.Open = function(tab)
-        open(tab)
-        pcall(Skin)
-    end
+    -- 4.0.0 : l'habit est remis après chaque Refresh (G.Open en fait un) : plus de seconde définition de G.Open.
     hooksecurefunc(G, "Refresh", function() pcall(Skin) end)
 end
 end

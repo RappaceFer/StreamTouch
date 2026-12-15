@@ -6,6 +6,7 @@
 --   les deux fenêtres sont en verre fumé : fond sombre très transparent, on voit le jeu derrière.
 -- En combat, les sacs du jeu s'ouvrent comme d'habitude (un addon ne peut pas ouvrir sa fenêtre sécurisée).
 local _, addon = ...
+local pcall = addon.pcall or pcall
 if not addon or not addon.enabled then return end
 
 local K = {SIZE = 50, GAP = 7, COLS = 10, PAD = 16}
@@ -679,7 +680,7 @@ function K.BankSlotsHome()
     end
 end
 function K.BuySlot()
-    if InCombatLockdown() then return end
+    if InCombatLockdown() then addon.CombatHint() return end
     if TabBank() then
         local bt = Enum.BankType.Character
         if StaticPopupDialogs and StaticPopupDialogs.CONFIRM_BUY_BANK_TAB and StaticPopup_Show then
@@ -741,8 +742,13 @@ end
 -- want : true ouvrir, false fermer, nil basculer. Le jeu appelle plusieurs de ces fonctions d'un coup :
 -- on note les demandes et on décide une seule fois, à l'image suivante. Une bascule l'emporte.
 function K.Want(want)
-    if not K.On() or InCombatLockdown() then return end
+    if not K.On() then return end
     HideBlizzard()
+    if InCombatLockdown() then
+        -- Le bouton Sacs du jeu (micro-menu) : en combat, seule la touche (bouton sécurisé) ouvre le nôtre.
+        if not K.toggle then addon.CombatHint("Streaming Touch : sac hors combat") end
+        return
+    end
     K.req = K.req or {}
     if want == nil then K.req.toggle = true elseif want then K.req.open = true else K.req.close = true end
     if K.reqPending then return end
@@ -799,6 +805,34 @@ function K.Hook()
     end
 end
 
+
+-- 4.0.0 : la touche Sacs (et Sac à dos) ouvre et ferme le sac tactile même en combat : un bouton sécurisé
+-- prend ces touches (raccourci prioritaire posé hors combat) et montre ou cache la fenêtre lui-même.
+function K.SecureToggle()
+    if K.toggle or InCombatLockdown() or not bags.frame then return end
+    local t = CreateFrame("Button", "StreamingTouchSacBascule", UIParent, "SecureHandlerClickTemplate")
+    t:RegisterForClicks("AnyDown")
+    t:SetFrameRef("sac", bags.frame)
+    t:SetAttribute("_onclick", [=[
+        local f = self:GetFrameRef("sac")
+        if f:IsShown() then f:Hide() else f:Show() end
+    ]=])
+    K.toggle = t
+    K.BindToggle()
+end
+function K.BindToggle()
+    local t = K.toggle
+    if not t then return end
+    if InCombatLockdown() then addon.AfterCombat("sacTouches", K.BindToggle) return end
+    ClearOverrideBindings(t)
+    if not K.On() then return end
+    for _, action in ipairs({"OPENALLBAGS", "TOGGLEBACKPACK"}) do
+        for _, key in ipairs({GetBindingKey(action)}) do
+            if key then SetOverrideBindingClick(t, true, key, t:GetName()) end
+        end
+    end
+end
+
 -- /stsac : ouvrir ou fermer le sac tactile ; /stsac off : revenir aux sacs du jeu.
 SLASH_STREAMINGTOUCHSAC1 = "/stsac"
 SlashCmdList.STREAMINGTOUCHSAC = function(arg)
@@ -806,9 +840,11 @@ SlashCmdList.STREAMINGTOUCHSAC = function(arg)
     if arg:find("off") then
         DB().sacOff = true
         if K.frame and not InCombatLockdown() then K.frame:Hide() end
+        K.BindToggle()
         Say("sacs du jeu remis. /stsac on pour le sac tactile.")
     elseif arg:find("on") then
         DB().sacOff = nil
+        K.BindToggle()
         Say("sac tactile activé.")
     elseif arg:find("reset") then
         DB().sacPos, DB().banquePos, DB().sacBanquePos = nil, nil, nil
@@ -824,13 +860,22 @@ end
 K.events = CreateFrame("Frame")
 for _, ev in ipairs({"PLAYER_LOGIN", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN", "ITEM_LOCK_CHANGED",
     "PLAYER_MONEY", "MERCHANT_SHOW", "MERCHANT_CLOSED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
-    "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "PLAYERBANKBAGSLOTS_CHANGED"}) do
+    "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "PLAYERBANKBAGSLOTS_CHANGED", "UPDATE_BINDINGS"}) do
     pcall(K.events.RegisterEvent, K.events, ev)
 end
 pcall(K.events.RegisterEvent, K.events, "PLAYERBANKBAGSLOTS_CHANGED")
 pcall(K.events.RegisterEvent, K.events, "BANK_TABS_CHANGED")
 pcall(K.events.RegisterEvent, K.events, "BANK_TAB_SETTINGS_UPDATED")
 local function Shown(w) return w.frame and w.frame:IsShown() end
+function K.BankOpened()
+    K.Build()
+    bankWin:Build()
+    K.HideBlizzBank()
+    C_Timer.After(0, function() pcall(K.HideBlizzBank) end)
+    K.bagsByBank = not Shown(bags)
+    if Shown(bankWin) then bankWin:Layout() else bankWin.frame:Show() end
+    if Shown(bags) then bags:Layout() else bags.frame:Show() end
+end
 K.events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         if not DB().sacBackV319 then
@@ -838,7 +883,9 @@ K.events:SetScript("OnEvent", function(_, event)
             DB().sacOff = nil
         end
         K.Hook()
-        C_Timer.After(1, function() if not InCombatLockdown() then K.Build() end end)
+        C_Timer.After(1, function()
+            addon.AfterCombat("sacConstruit", function() K.Build() K.SecureToggle() end)
+        end)
     elseif event == "BAG_UPDATE_DELAYED" or event == "BAG_UPDATE" then
         for _, w in ipairs({bags, bankWin}) do
             if Shown(w) then
@@ -847,16 +894,16 @@ K.events:SetScript("OnEvent", function(_, event)
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
         for _, w in ipairs({bags, bankWin}) do if w.pending and Shown(w) then w:Layout() end end
+    elseif event == "UPDATE_BINDINGS" then
+        K.BindToggle()
     elseif event == "BANKFRAME_OPENED" then
-        if not K.On() or InCombatLockdown() then return end
+        if not K.On() then return end
         K.bankOpen = true
-        K.Build()
-        bankWin:Build()
-        K.HideBlizzBank()
-        C_Timer.After(0, function() pcall(K.HideBlizzBank) end)
-        K.bagsByBank = not Shown(bags)
-        if Shown(bankWin) then bankWin:Layout() else bankWin.frame:Show() end
-        if Shown(bags) then bags:Layout() else bags.frame:Show() end
+        if InCombatLockdown() then
+            addon.AfterCombat("banque", function() if K.bankOpen then K.BankOpened() end end, "Streaming Touch : banque après le combat")
+            return
+        end
+        K.BankOpened()
     elseif event == "BANKFRAME_CLOSED" then
         if not InCombatLockdown() then pcall(K.BankSlotsHome) end
         local was = K.bankOpen
@@ -1235,7 +1282,7 @@ function P.Choose(item)
 end
 
 function P.Move(step)
-    if InCombatLockdown() then return end
+    if InCombatLockdown() then addon.CombatHint() return end
     local Q = addon.barre
     Q.sel = P.sel
     Q.MoveSel(step)
@@ -1244,7 +1291,7 @@ function P.Move(step)
 end
 
 function P.Remove()
-    if InCombatLockdown() then return end
+    if InCombatLockdown() then addon.CombatHint() return end
     local Q = addon.barre
     Q.sel = P.sel
     Q.RemoveSel()
@@ -1322,14 +1369,8 @@ local hooked = CreateFrame("Frame")
 hooked:RegisterEvent("PLAYER_LOGIN")
 pcall(hooked.RegisterEvent, hooked, "LEARNED_SPELL_IN_TAB")
 pcall(hooked.RegisterEvent, hooked, "LEARNED_SPELL_IN_SKILL_LINE")
-hooked:RegisterEvent("PLAYER_REGEN_ENABLED")
 hooked:SetScript("OnEvent", function(_, event, id, tab)
-    if event == "PLAYER_REGEN_ENABLED" then
-        if addon.spells and addon.spells.FlushLearn then pcall(addon.spells.FlushLearn) end
-        return
-    end
     if event ~= "PLAYER_LOGIN" then
-        if addon.spells and addon.spells.AutoLearn then pcall(addon.spells.AutoLearn, id, tab) end
         -- Un sort appris : en tête de l'onglet « Récents » (12 au plus, pas les passifs).
         if type(id) ~= "number" then return end
         if IsPassiveSpell and select(2, pcall(IsPassiveSpell, id)) == true then return end
@@ -1438,7 +1479,7 @@ function K.BagSlots(w, gridH)
             b:RegisterForDrag("LeftButton")
             b:SetScript("OnReceiveDrag", function(self) K.EquipBag(self.bag) end)
             b:SetScript("OnClick", function(self)
-                if InCombatLockdown() then return end
+                if InCombatLockdown() then addon.CombatHint() return end
                 if GetCursorInfo and GetCursorInfo() then K.EquipBag(self.bag)
                 else
                     local inv = InvID(self.bag)

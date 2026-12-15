@@ -2,6 +2,7 @@
 -- Mini-carte (2.7) : ronde, carrée ou arrondie, avec un thème (or, acier, arcane, bois, sombre, minimal),
 -- à la taille et à la place voulues. Épurée : seulement la carte, le nom de la zone, l'heure et les coordonnées.
 local _, addon = ...
+local pcall = addon.pcall or pcall
 if not addon or not addon.enabled then return end
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"

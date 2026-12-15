@@ -3,6 +3,7 @@
 local _, addon = ...
 if not addon or not addon.enabled or not addon.U then return end
 local U = addon.U
+local pcall = addon.pcall or pcall
 local I = U.I
 local Say = U.Say
 local SpellName = U.SpellName
@@ -17,7 +18,7 @@ local FlyoutSpells = U.FlyoutSpells
 -- la barre du familier tient dans un seul bouton : on le touche, ses sorts s'ouvrent au-dessus.
 -- Sa poignée (le petit rond doré « Barre ») l'ouvre et la ferme d'un appui, même en combat ; Échap la ferme aussi.
 -- En ligne, en arc ou en éventail, à la taille voulue.
--- Dans Radial.lua pour qu'un /reload suffise. Elle se sert de l'habillage, des recharges et des infobulles
+-- Elle se sert de l'habillage, des recharges et des infobulles
 -- de l'arc de sorts (addon.spells).
 do
 local Q = {MAX = 8, buttons = {}, pops = {}, SIZE = 44, GAP = 6, HANDLE = 30}
@@ -677,7 +678,7 @@ end
 -- Ce que tient le doigt (sort, groupe du grimoire, macro, objet) rejoint la barre. at : lâché sur ce bouton.
 -- Un groupe (Aspects, Pistage…) reste un seul bouton qui s'ouvre.
 function Q.Drop(at)
-    if InCombatLockdown() then return end
+    if InCombatLockdown() then addon.CombatHint() return end
     local list = CursorItems()
     if not list then
         if GetCursorInfo and GetCursorInfo() then Say("on ne peut mettre ici que des sorts, des macros et des objets.") end
@@ -714,7 +715,7 @@ end
 
 -- Ce que tient le doigt entre dans la sous-barre i (à la place j si on l'a lâché sur une case pleine).
 function Q.DropSub(i, j)
-    if InCombatLockdown() then return end
+    if InCombatLockdown() then addon.CombatHint() return end
     local group = Q.Config().items[i]
     if not group or group.a ~= "LISTE" then return end
     local list = CursorItems()
@@ -1157,7 +1158,9 @@ Q.ticker:SetScript("OnUpdate", function(self, elapsed)
     self.wait = (self.wait or 0) - (elapsed or 0)
     if self.wait > 0 then return end
     self.wait = .25
-    pcall(Q.UpdateRange)
+    local has = UnitExists("target")
+    if has or self.had then pcall(Q.UpdateRange) end
+    self.had = has
 end)
 
 -- /stbarre : ouvre l'onglet « Barre » des réglages.

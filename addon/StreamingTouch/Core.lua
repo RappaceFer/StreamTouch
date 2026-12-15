@@ -62,6 +62,74 @@ do
 end
 ST.DB, ST.Note = DB, Note
 
+-- 4.0.0 : les erreurs attrapées (pcall) ne passent plus en silence : chacune est notée une fois (avec son
+-- nombre) dans StreamingTouchDB.attrapees, remis à zéro à chaque connexion. /stbugs les montre.
+do
+    local seen = {}
+    local function Keep(msg)
+        local db = _G.StreamingTouchDB
+        if type(db) ~= "table" then return end
+        local text = tostring(msg)
+        local key = text:sub(1, 160)
+        local e = seen[key]
+        if e then e.n = e.n + 1 return end
+        db.attrapees = db.attrapees or {}
+        if #db.attrapees >= 40 then return end
+        e = {quand = date and date("%H:%M:%S") or "", erreur = text:sub(1, 400), n = 1}
+        seen[key] = e
+        table.insert(db.attrapees, e)
+    end
+    local function Check(ok, ...)
+        if not ok then pcall(Keep, ...) end
+        return ok, ...
+    end
+    function ST.pcall(f, ...) return Check(pcall(f, ...)) end
+    function ST.ResetCaught()
+        seen = {}
+        if type(_G.StreamingTouchDB) == "table" then _G.StreamingTouchDB.attrapees = nil end
+    end
+    SLASH_STREAMINGTOUCHBUGS1 = "/stbugs"
+    SlashCmdList.STREAMINGTOUCHBUGS = function()
+        local list = type(_G.StreamingTouchDB) == "table" and _G.StreamingTouchDB.attrapees or {}
+        ST.Say(#list .. " erreur(s) attrapée(s) depuis la connexion.")
+        for i = math.max(1, #list - 7), #list do
+            local e = list[i]
+            ST.Say(e.quand .. " (x" .. e.n .. ") " .. e.erreur:sub(1, 200))
+        end
+    end
+end
+local pcall = ST.pcall
+
+-- 4.0.0 : une seule file « après le combat » pour tout l'addon. Ce qui ne peut pas se faire en combat
+-- attend la fin du combat (une fois par sujet), et un petit message doré le dit en haut de l'écran.
+do
+    local queue, order, last = {}, {}, 0
+    function ST.CombatHint(text)
+        local now = GetTime()
+        if now - last < 2 then return end
+        last = now
+        local f = _G.UIErrorsFrame
+        if f and f.AddMessage then pcall(f.AddMessage, f, text or "Streaming Touch : hors combat seulement", 1, .82, 0) end
+    end
+    function ST.AfterCombat(key, fn, text)
+        if not InCombatLockdown() then return pcall(fn) end
+        if not queue[key] then order[#order + 1] = key end
+        queue[key] = fn
+        if text then ST.CombatHint(text) end
+    end
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_REGEN_ENABLED")
+    f:SetScript("OnEvent", function()
+        local list = order
+        order = {}
+        for _, key in ipairs(list) do
+            local fn = queue[key]
+            queue[key] = nil
+            if fn then pcall(fn) end
+        end
+    end)
+end
+
 -- ===== 3.0 : thème de toute l'interface (menus, boutons, réglages) ========================
 -- « Velours » (par défaut) : bleu nuit profond, bords champagne fins et doux, lumière discrète.
 -- « Classique » : l'or vif et le bleu des versions 2.x. Changer de thème : /stouch, onglet Ambiance.
@@ -395,7 +463,8 @@ function ST.SetChatBig(on)
 end
 
 -- Garde : à la connexion (ou par le mode édition), le jeu peut replacer le chat sans passer par SetPoint.
--- Chaque seconde, hors combat : s'il n'est plus à sa place, on le remet.
+-- 4.0.0 : plus de vérification chaque seconde : après un chargement, un changement d'échelle ou la sortie
+-- du mode Édition (1 s puis 5 s après), hors combat : s'il n'est plus à sa place, on le remet.
 local function Misplaced()
     local chat = ChatFrame1
     if chat:GetNumPoints() ~= 1 then return true end
@@ -406,16 +475,24 @@ local function Misplaced()
 end
 local guard = CreateFrame("Frame")
 ST.chatGuard = guard
-local since = 0
-guard:SetScript("OnUpdate", function(_, elapsed)
-    since = since + (elapsed or 0)
-    if since < 1 then return end
-    since = 0
-    if moving or not ChatFrame1 or not Managed() or InCombatLockdown() then return end
+local function GuardCheck()
+    if moving or not ChatFrame1 or not Managed() then return end
+    if InCombatLockdown() then ST.AfterCombat("chat", GuardCheck) return end
     if EditModeManagerFrame and EditModeManagerFrame:IsShown() then return end
     local ok, wrong = pcall(Misplaced)
     if ok and wrong then ST.PositionChat() end
+end
+ST.ChatCheck = GuardCheck
+for _, ev in ipairs({"PLAYER_ENTERING_WORLD", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED", "EDIT_MODE_LAYOUTS_UPDATED"}) do
+    pcall(guard.RegisterEvent, guard, ev)
+end
+guard:SetScript("OnEvent", function()
+    C_Timer.After(1, GuardCheck)
+    C_Timer.After(5, GuardCheck)
 end)
+if EditModeManagerFrame then
+    EditModeManagerFrame:HookScript("OnHide", function() C_Timer.After(.5, GuardCheck) end)
+end
 
 -- Quand tu écris : la ligne de saisie monte en haut de l'écran, le chat grandit juste dessous.
 local function Lift(box)
@@ -582,6 +659,7 @@ for _, event in ipairs({"PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_E
 end
 events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
+        ST.ResetCaught()
         if ST.nouveauPerso and ST.PrendreModele() then Note("nouveau personnage : tes réglages de compte sont appliqués.") end
         ST.nouveauPerso = nil
         Tidy()
