@@ -13,6 +13,10 @@ Partage.lua
 Defaults.lua
 Core.lua
 Radial.lua
+Divers.lua
+Boutons.lua
+Reglages.lua
+Grimoire.lua
 Cadres.lua
 Carte.lua
 Scene.lua
