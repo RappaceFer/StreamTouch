@@ -1041,6 +1041,12 @@ if G then
                     insets = {left = 11, right = 12, top = 12, bottom = 11}})
                 p:SetBackdropColor(0, 0, 0, .92)
             end
+            -- 4.0.2 : un fond plein sous le cadre doré : le jeu ne se voit plus à travers le menu.
+            local solid = p:CreateTexture(nil, "BACKGROUND", nil, -8)
+            solid:SetColorTexture(.04, .035, .03, .96)
+            solid:SetPoint("TOPLEFT", 10, -10)
+            solid:SetPoint("BOTTOMRIGHT", -10, 10)
+            p.solid = solid
             -- Bandeau : le titre posé sur la bannière dorée du jeu.
             for _, r in ipairs({p:GetChildren()}) do
                 if r.GetHeight and math.floor(r:GetHeight() + .5) == 56 and r ~= p.close then

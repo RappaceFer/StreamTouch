@@ -64,11 +64,11 @@ function UI.Button(parent, width, height, text, onClick, icon)
     end
     function b:Look(on, hot, down)
         local file = down and DOWN or UP
-        local r, g, bl = 1, 1, 1
-        if on then r, g, bl = .3, 1, .3 end
+        -- 4.0.2 : activé = le même bouton passé en gris puis teinté vert (avant : rouge assombri, peu lisible).
         for _, t in ipairs({self.bl, self.bm, self.br}) do
             t:SetTexture(file)
-            t:SetVertexColor(r, g, bl)
+            t:SetDesaturated(on and true or false)
+            if on then t:SetVertexColor(.45, 1, .4) else t:SetVertexColor(1, 1, 1) end
         end
         self.bh:SetAlpha(hot and .35 or 0)
         -- La coche prend la place de l'icône quand le réglage est activé.
