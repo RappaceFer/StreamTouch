@@ -332,6 +332,7 @@ function U.Style(f)
     f.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", fs, "OUTLINE")
     f.hpText:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", math.max(9, fs - 1), "OUTLINE")
     U.Place(f)
+    pcall(U.PlaceCast, f)
     pcall(U.Auras, f)
     -- Caché à la demande : plus surveillé (le joueur et les autres).
     if cfg.off then
@@ -346,6 +347,13 @@ function U.Place(f)
     local cfg, d = UC(f.key), f.def
     local W, H = UIParent:GetWidth(), UIParent:GetHeight()
     local pos = cfg.pos
+    -- 4.6.0 : sans place choisie, la cible de la cible se met au-dessus de la cible (hors de la zone du pouce).
+    local tgt = U.byKey.target and U.byKey.target.frame
+    if f.key == "targettarget" and not pos and tgt then
+        f:ClearAllPoints()
+        f:SetPoint("BOTTOMRIGHT", tgt, "TOPRIGHT", 0, 84)
+        return
+    end
     local x = pos and tonumber(pos.x) or W * d.pos[1]
     local y = pos and tonumber(pos.y) or H * d.pos[2]
     local s = f:GetScale() or 1
@@ -357,6 +365,17 @@ end
 U.hidden = CreateFrame("Frame")
 U.hidden:Hide()
 function U.HideBlizzard()
+    if U.CastWhere({key = "player"}) ~= "non" and U.Config().blizzCast ~= true then
+        for _, name in ipairs({"PlayerCastingBarFrame", "CastingBarFrame"}) do
+            local f = _G[name]
+            if f and not f.stUnite then
+                f.stUnite = true
+                pcall(f.UnregisterAllEvents, f)
+                pcall(f.Hide, f)
+                pcall(f.SetParent, f, U.hidden)
+            end
+        end
+    end
     for _, d in ipairs(U.UNITS) do
         for _, name in ipairs(d.blizz or {}) do
             local f = _G[name]
@@ -381,6 +400,9 @@ function U.ApplyAll()
         if f:IsShown() then pcall(U.Full, f) end
         if d.key == "player" or d.key == "target" then addon.plaques[d.key] = f end
     end
+    -- La cible de la cible suit la cible : replacée une fois la cible placée.
+    local tot = U.byKey.targettarget and U.byKey.targettarget.frame
+    if tot then pcall(U.Place, tot) end
     if addon.PlacerJcJ then pcall(addon.PlacerJcJ) end
 end
 
@@ -423,6 +445,39 @@ U.AURA_DEFAULT = {
     pet = {buffs = "non", debuffs = "dessous"},
     targettarget = {buffs = "non", debuffs = "non"},
 }
+-- 4.6.0 : la liste des effets, comme oUF : d'abord la liste donnée par le jeu (permise en combat), sinon
+-- par numéros d'effet, et en dernier un par un (hors combat seulement : le jeu le refuse en combat).
+function U.AuraList(unit, filter, max)
+    local C = C_UnitAuras
+    if C.GetUnitAuras then
+        local ok, t = pcall(C.GetUnitAuras, unit, filter, max)
+        if ok and type(t) == "table" then return t end
+    end
+    local list = {}
+    if C.GetUnitAuraInstanceIDs and C.GetAuraDataByAuraInstanceID then
+        local ok, ids = pcall(C.GetUnitAuraInstanceIDs, unit, filter)
+        if ok and type(ids) == "table" then
+            for _, id in ipairs(ids) do
+                if #list >= max then break end
+                local ok2, a = pcall(C.GetAuraDataByAuraInstanceID, unit, id)
+                if ok2 and a then list[#list + 1] = a end
+            end
+            return list
+        end
+    end
+    if InCombatLockdown() then return list end
+    for i = 1, 40 do
+        if #list >= max then break end
+        local ok, a = pcall(C.GetAuraDataByIndex, unit, i, filter)
+        if not ok or not a then break end
+        list[#list + 1] = a
+    end
+    return list
+end
+-- Couleur du bord selon le type d'affaiblissement (la table du jeu n'existe pas dans ce client).
+U.DISPEL = {Magic = {r = .2, g = .6, b = 1}, Curse = {r = .6, g = 0, b = 1}, Disease = {r = .6, g = .4, b = 0},
+    Poison = {r = 0, g = .6, b = 0}, none = {r = .8, g = 0, b = 0}}
+
 local function Where(f, which)
     local cfg = UC(f.key)
     return cfg[which] or (U.AURA_DEFAULT[f.key] or {})[which] or "non"
@@ -449,7 +504,10 @@ local function NewIcon(row, i, size)
     b:SetScript("OnEnter", function(self)
         if not self.index then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
-        pcall(GameTooltip.SetUnitAura, GameTooltip, self.unit, self.index, self.filter)
+        if not (self.id and GameTooltip.SetUnitAuraByAuraInstanceID
+            and pcall(GameTooltip.SetUnitAuraByAuraInstanceID, GameTooltip, self.unit, self.id)) then
+            pcall(GameTooltip.SetUnitAura, GameTooltip, self.unit, self.index, self.filter)
+        end
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -480,6 +538,8 @@ function U.Auras(f)
     local size = tonumber(cfg.auraSize) or ((f.key == "player" or f.key == "target") and 26 or 20)
     local max = tonumber(cfg.auraMax) or 8
     local top = 18
+    local castWhere = U.CastWhere and U.CastWhere(f) or "non"
+    if castWhere == "dessus" then top = top + U.CastHeight(f) + 8 end
     for _, which in ipairs({"debuffs", "buffs"}) do
         local where = Where(f, which)
         local row = Row(f, which)
@@ -489,14 +549,12 @@ function U.Auras(f)
             local filter = which == "buffs" and "HELPFUL" or "HARMFUL"
             if which == "debuffs" and f.key == "target" and cfg.mine ~= false then filter = "HARMFUL|PLAYER" end
             local n = 0
-            for i = 1, 40 do
+            for i, a in ipairs(U.AuraList(f.unit, filter, max)) do
                 if n >= max then break end
-                local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, f.unit, i, filter)
-                if not ok or not a then break end
                 n = n + 1
                 local b = row.icons[n] or NewIcon(row, n, size)
                 b:SetSize(size, size)
-                b.unit, b.index, b.filter = f.unit, i, filter
+                b.unit, b.index, b.filter, b.id = f.unit, i, filter, a.auraInstanceID
                 pcall(b.icon.SetTexture, b.icon, a.icon)
                 -- Le nombre de charges (le jeu l'écrit lui-même, même secret).
                 local shown = false
@@ -521,7 +579,7 @@ function U.Auras(f)
                 end
                 -- Bord : la couleur du type de l'affaiblissement (magie bleu, poison vert…).
                 local c
-                if which == "debuffs" then pcall(function() c = DebuffTypeColor[a.dispelName or "none"] end) end
+                if which == "debuffs" then pcall(function() c = U.DISPEL[a.dispelName or "none"] end) end
                 c = c or (which == "debuffs" and {r = .8, g = 0, b = 0} or {r = .35, g = .35, b = .35})
                 b.border:SetVertexColor(c.r, c.g, c.b, 1)
                 b:ClearAllPoints()
@@ -535,7 +593,11 @@ function U.Auras(f)
                 row:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, top)
                 top = top + size + 4
             else
-                row:SetPoint("TOPLEFT", Bottom(f), "BOTTOMLEFT", 0, -5)
+                if castWhere == "dessous" and f.cast then
+                    row:SetPoint("TOPLEFT", f.cast.slot, "BOTTOMLEFT", 0, -5)
+                else
+                    row:SetPoint("TOPLEFT", Bottom(f), "BOTTOMLEFT", 0, -5)
+                end
             end
             row:SetShown(n > 0)
         end
@@ -545,6 +607,200 @@ function U.Auras(f)
         f.buffs:ClearAllPoints()
         f.buffs:SetPoint("TOPLEFT", f.debuffs, "BOTTOMLEFT", 0, -4)
     end
+end
+
+-- ===== 4.6.0 : barres d'incantation (joueur et cible), comme ElvUI ================================
+-- Réglages par cadre : cast = "dessus", "dessous" ou "non" ; castH (hauteur), castW (largeur, part du
+-- cadre), castIcon, castName, castTime (oui par défaut). En combat les temps peuvent être secrets :
+-- le jeu fait alors avancer la barre lui-même (minuteur de la barre).
+U.CAST_UNITS = {player = true, target = true}
+function U.CastWhere(f)
+    if not U.CAST_UNITS[f.key] then return "non" end
+    return UC(f.key).cast or "dessous"
+end
+function U.CastHeight(f) return math.max(8, math.min(40, tonumber(UC(f.key).castH) or 18)) end
+local function CastBuild(f)
+    if f.cast then return f.cast end
+    -- Une place réservée (slot), et la barre dedans : les effets « dessous » restent au même endroit.
+    local slot = CreateFrame("Frame", nil, f)
+    local cb = CreateFrame("StatusBar", nil, slot)
+    cb.slot = slot
+    cb.bg = cb:CreateTexture(nil, "BACKGROUND")
+    cb.bg:SetAllPoints()
+    cb.bg:SetColorTexture(0, 0, 0, .7)
+    cb.edge = CreateFrame("Frame", nil, cb, "BackdropTemplate")
+    cb.edge:SetPoint("TOPLEFT", -1, 1)
+    cb.edge:SetPoint("BOTTOMRIGHT", 1, -1)
+    cb.edge:SetBackdrop({edgeFile = WHITE, edgeSize = 1})
+    cb.edge:SetBackdropBorderColor(0, 0, 0, 1)
+    cb.icon = cb:CreateTexture(nil, "ARTWORK")
+    cb.icon:SetTexCoord(.08, .92, .08, .92)
+    cb.text = Font(cb, 11, "LEFT")
+    cb.time = Font(cb, 11, "RIGHT")
+    cb.text:SetPoint("LEFT", 4, 0)
+    cb.text:SetPoint("RIGHT", cb.time, "LEFT", -4, 0)
+    cb.time:SetPoint("RIGHT", -4, 0)
+    cb.shield = cb:CreateTexture(nil, "OVERLAY")
+    cb.shield:SetTexture("Interface\\CastingBar\\UI-CastingBar-Small-Shield")
+    cb.shield:SetSize(16, 16)
+    cb.shield:SetPoint("CENTER", cb.icon, "CENTER")
+    cb.shield:Hide()
+    cb:Hide()
+    cb:SetScript("OnUpdate", function(self, elapsed)
+        self.wait = (self.wait or 0) - elapsed
+        if self.wait > 0 then return end
+        self.wait = .05
+        if self.fade then
+            self.fade = self.fade - .05
+            self:SetAlpha(math.max(0, self.fade / .5))
+            if self.fade <= 0 then self.fade = nil self:Hide() self:SetAlpha(1) end
+            return
+        end
+        if self.dur and self.dur.GetRemainingDuration then
+            local ok, left = pcall(self.dur.GetRemainingDuration, self.dur)
+            if ok and left ~= nil then pcall(self.time.SetFormattedText, self.time, "%.1f", left) end
+        elseif self.endt then
+            local now = GetTime()
+            local total = self.endt - self.start
+            local done = now - self.start
+            if total > 0 then self:SetValue(self.channel and (total - done) / total or done / total) end
+            self.time:SetFormattedText("%.1f", math.max(0, self.endt - now))
+            if now >= self.endt then self:Hide() end
+        end
+    end)
+    f.cast = cb
+    return cb
+end
+function U.PlaceCast(f)
+    local where = U.CastWhere(f)
+    if where == "non" then
+        if f.cast then f.cast:Hide() f.cast.slot:Hide() end
+        return
+    end
+    local cb = CastBuild(f)
+    local cfg = UC(f.key)
+    local h = U.CastHeight(f)
+    local w = f:GetWidth() * math.max(.5, math.min(2, tonumber(cfg.castW) or 1))
+    local icon = cfg.castIcon ~= false
+    local slot = cb.slot
+    slot:Show()
+    slot:SetSize(w, h)
+    slot:ClearAllPoints()
+    if where == "dessus" then slot:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, 18)
+    else slot:SetPoint("TOPRIGHT", Bottom(f), "BOTTOMRIGHT", 0, -5) end
+    cb:ClearAllPoints()
+    cb:SetPoint("TOPRIGHT")
+    cb:SetPoint("BOTTOMRIGHT")
+    cb:SetWidth(icon and (w - h - 3) or w)
+    cb.icon:SetSize(h, h)
+    cb.icon:ClearAllPoints()
+    cb.icon:SetPoint("RIGHT", cb, "LEFT", -3, 0)
+    cb.icon:SetShown(icon)
+    cb:SetStatusBarTexture(Texture())
+    local fs = math.max(9, math.min(15, h - 6))
+    cb.text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", fs, "OUTLINE")
+    cb.time:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", fs, "OUTLINE")
+    cb.text:SetShown(cfg.castName ~= false)
+    cb.time:SetShown(cfg.castTime ~= false)
+end
+function U.CastStart(f, channel)
+    if U.CastWhere(f) == "non" or not UnitExists(f.unit) then return end
+    U.PlaceCast(f)
+    local cb = CastBuild(f)
+    local name, _, tex, startMS, endMS, notInt
+    if channel then
+        name, _, tex, startMS, endMS, _, notInt = UnitChannelInfo(f.unit)
+    else
+        local _
+        name, _, tex, startMS, endMS, _, _, notInt = UnitCastingInfo(f.unit)
+    end
+    if not name then return end
+    cb.fade, cb.channel, cb.dur, cb.start, cb.endt = nil, channel, nil, nil, nil
+    cb:SetAlpha(1)
+    pcall(cb.icon.SetTexture, cb.icon, tex)
+    pcall(cb.text.SetText, cb.text, name)
+    cb:SetStatusBarColor(channel and .3 or 1, channel and .7 or .7, channel and 1 or .2)
+    -- Ne peut pas être interrompu : bouclier (le jeu décide, même si la valeur est secrète).
+    if Secret(notInt) then
+        cb.shield:Show()
+        if cb.shield.SetAlphaFromBoolean then pcall(cb.shield.SetAlphaFromBoolean, cb.shield, notInt, 1, 0) end
+    else
+        cb.shield:SetShown(notInt and true or false)
+        if notInt then cb:SetStatusBarColor(.6, .6, .6) end
+    end
+    -- Le minuteur du jeu (marche même avec des temps secrets), sinon nos calculs.
+    local fn = channel and UnitChannelDuration or UnitCastingDuration
+    local okDur, dur = false, nil
+    if fn and cb.SetTimerDuration then okDur, dur = pcall(fn, f.unit) end
+    local timed = false
+    if okDur and dur then
+        local dir = Enum and Enum.StatusBarTimerDirection
+        timed = pcall(cb.SetTimerDuration, cb, dur, nil, dir and (channel and dir.RemainingTime or dir.ElapsedTime) or nil)
+        if timed then cb.dur = dur end
+    end
+    if not timed then
+        if Secret(startMS) or Secret(endMS) then
+            cb:SetMinMaxValues(0, 1)
+            cb:SetValue(1)
+        else
+            cb:SetMinMaxValues(0, 1)
+            cb.start, cb.endt = startMS / 1000, endMS / 1000
+        end
+    end
+    cb:Show()
+end
+function U.CastStop(f, why)
+    local cb = f.cast
+    if not cb or not cb:IsShown() then return end
+    if why == "interrupt" then
+        cb:SetStatusBarColor(.9, .15, .1)
+        cb:SetMinMaxValues(0, 1)
+        cb:SetValue(1)
+        cb.text:SetText("Interrompu")
+        cb.time:SetText("")
+        cb.dur, cb.endt = nil, nil
+        cb.fade = .6
+    elseif why == "done" then
+        cb.dur, cb.endt = nil, nil
+        cb:SetMinMaxValues(0, 1)
+        cb:SetValue(1)
+        cb.fade = .4
+    else
+        cb.dur, cb.endt = nil, nil
+        cb:Hide()
+    end
+end
+do
+    local CASTEV = {UNIT_SPELLCAST_START = "start", UNIT_SPELLCAST_DELAYED = "start",
+        UNIT_SPELLCAST_CHANNEL_START = "channel", UNIT_SPELLCAST_CHANNEL_UPDATE = "channel",
+        UNIT_SPELLCAST_STOP = "stop", UNIT_SPELLCAST_CHANNEL_STOP = "stop", UNIT_SPELLCAST_FAILED = "stop",
+        UNIT_SPELLCAST_INTERRUPTED = "interrupt", UNIT_SPELLCAST_SUCCEEDED = "done"}
+    local e = CreateFrame("Frame")
+    for ev in pairs(CASTEV) do pcall(e.RegisterEvent, e, ev) end
+    pcall(e.RegisterEvent, e, "PLAYER_TARGET_CHANGED")
+    e:SetScript("OnEvent", function(_, ev, unit)
+        if not U.On() then return end
+        if ev == "PLAYER_TARGET_CHANGED" then
+            local d = U.byKey.target
+            local f = d and d.frame
+            if not f then return end
+            if f.cast then f.cast:Hide() end
+            if UnitChannelInfo("target") then pcall(U.CastStart, f, true)
+            elseif UnitCastingInfo("target") then pcall(U.CastStart, f, false) end
+            return
+        end
+        local what = CASTEV[ev]
+        for _, f in ipairs(U.frames) do
+            if f.unit == unit and U.CAST_UNITS[f.key] then
+                if what == "start" then pcall(U.CastStart, f, false)
+                elseif what == "channel" then pcall(U.CastStart, f, true)
+                elseif what == "done" then
+                    -- Une canalisation continue après « réussi » : on ne coupe que les sorts à incantation.
+                    if f.cast and not f.cast.channel then pcall(U.CastStop, f, "done") end
+                else pcall(U.CastStop, f, what) end
+            end
+        end
+    end)
 end
 
 -- ===== 4.5.0 : ressources de classe sous le joueur (comme ElvUI) =================================
@@ -643,7 +899,7 @@ do
         if ev == "UNIT_POWER_FREQUENT" and unit ~= "player" then return end
         pcall(U.ClassPower)
         local d = U.byKey.player
-        if d and d.frame then pcall(U.Auras, d.frame) end
+        if d and d.frame then pcall(U.PlaceCast, d.frame) pcall(U.Auras, d.frame) end
     end)
 end
 
@@ -762,7 +1018,20 @@ local function Pct(v) return math.floor((tonumber(v) or 1) * 100 + .5) .. " %" e
 
 function U.BuildSettings(page, G)
     local Pill, Font2, Section, Stepper = G.Pill, G.Font, G.Section, G.Stepper
-    local s = page
+    -- 4.6.0 : deux pages dans l'onglet : les cadres, et les barres d'incantation.
+    local s = CreateFrame("Frame", nil, page)
+    s:SetAllPoints(page)
+    page.main = s
+    page.castPage = CreateFrame("Frame", nil, page)
+    page.castPage:SetAllPoints(page)
+    page.castPage:Hide()
+    page.tabMain = Pill(page, 130, 28, "Cadres", function() page.sub = nil Again() end)
+    page.tabMain:SetPoint("TOPLEFT", 400, 4)
+    page.tabMain:SetFrameLevel(page:GetFrameLevel() + 10)
+    page.tabCast = Pill(page, 150, 28, "Incantation", function() page.sub = "cast" Again() end)
+    page.tabCast:SetPoint("LEFT", page.tabMain, "RIGHT", 6, 0)
+    page.tabCast:SetFrameLevel(page:GetFrameLevel() + 10)
+    U.BuildCastSettings(page.castPage, G)
     Section(s, "Cadres des personnages", 0, 0, 600)
     s.on = Pill(s, 170, 34, "Nos cadres", function()
         U.Config().on = true
@@ -889,8 +1158,15 @@ function U.BuildSettings(page, G)
     end
 end
 
-function U.RefreshSettings(s)
-    if not s or not s.on then return end
+function U.RefreshSettings(page)
+    if not page or not page.main then return end
+    local s = page.main
+    local cast = page.sub == "cast"
+    s:SetShown(not cast)
+    page.castPage:SetShown(cast)
+    page.tabMain:Paint(not cast)
+    page.tabCast:Paint(cast)
+    U.RefreshCastSettings(page.castPage)
     local c = U.Config()
     s.on:Paint(c.on and true or false)
     s.off:Paint(not c.on)
@@ -922,7 +1198,82 @@ function U.RefreshSettings(s)
     s.mine:Paint(cfg.mine ~= false)
     s.auraSize:SetText(tostring(tonumber(cfg.auraSize) or ((U.sel == "player" or U.sel == "target") and 26 or 20)))
     -- Cet onglet est ouvert : aperçu.
-    pcall(U.Test, s:IsVisible())
+    pcall(U.Test, page:IsVisible())
+end
+
+-- La page « Incantation » de l'onglet Cadres.
+U.castSel = "player"
+function U.BuildCastSettings(s, G)
+    local Pill, Font2, Section, Stepper = G.Pill, G.Font, G.Section, G.Stepper
+    Section(s, "Barre d'incantation", 0, -40, 600)
+    s.who = {}
+    for i, d in ipairs({{"player", "Joueur"}, {"target", "Cible"}}) do
+        local b = Pill(s, 140, 34, d[2], function() U.castSel = d[1] Again() end)
+        b:SetPoint("TOPLEFT", (i - 1) * 146, -64)
+        b.key = d[1]
+        s.who[i] = b
+    end
+    s.placeLabel = Font2(s, "GameFontNormalSmall", "Place")
+    s.placeLabel:SetPoint("TOPLEFT", 0, -122)
+    s.place = {}
+    for i, w in ipairs({{"dessus", "Dessus"}, {"dessous", "Dessous"}, {"non", "Non"}}) do
+        local b = Pill(s, 110, 34, w[2], function() UC(U.castSel).cast = w[1] Changed() end)
+        b:SetPoint("TOPLEFT", 90 + (i - 1) * 116, -112)
+        b.value = w[1]
+        s.place[i] = b
+    end
+    local function Num(field, delta, low, high, def)
+        local cfg = UC(U.castSel)
+        cfg[field] = math.max(low, math.min(high, (tonumber(cfg[field]) or def) + delta))
+        Changed()
+    end
+    s.hLabel = Font2(s, "GameFontNormalSmall", "Hauteur")
+    s.hLabel:SetPoint("TOPLEFT", 0, -172)
+    s.h = Stepper(s, 90, -162, function() Num("castH", -2, 8, 40, 18) end, function() Num("castH", 2, 8, 40, 18) end)
+    s.wLabel = Font2(s, "GameFontNormalSmall", "Largeur")
+    s.wLabel:SetPoint("TOPLEFT", 300, -172)
+    s.w = Stepper(s, 380, -162, function() Num("castW", -.1, .5, 2, 1) end, function() Num("castW", .1, .5, 2, 1) end)
+    local function Flag(field)
+        local cfg = UC(U.castSel)
+        cfg[field] = cfg[field] == false and nil or false
+        Changed()
+    end
+    s.icon = Pill(s, 170, 34, "", function() Flag("castIcon") end)
+    s.icon:SetPoint("TOPLEFT", 0, -214)
+    s.name = Pill(s, 170, 34, "", function() Flag("castName") end)
+    s.name:SetPoint("LEFT", s.icon, "RIGHT", 8, 0)
+    s.time = Pill(s, 170, 34, "", function() Flag("castTime") end)
+    s.time:SetPoint("LEFT", s.name, "RIGHT", 8, 0)
+    Section(s, "Barre d'incantation du jeu (joueur)", 0, -268, 600)
+    s.blizz = Pill(s, 260, 34, "", function()
+        local c = U.Config()
+        c.blizzCast = not c.blizzCast or nil
+        U.needReload = true
+        Again()
+    end)
+    s.blizz:SetPoint("TOPLEFT", 0, -292)
+    s.help = Font2(s, "GameFontDisableSmall", "Dessus ou dessous du cadre. Les effets se rangent autour. Ouvre « Réduire » en haut pour voir le résultat ; une incantation montre la barre.")
+    s.help:SetPoint("TOPLEFT", 0, -340)
+    s.help:SetWidth(600)
+    s.help:SetJustifyH("LEFT")
+end
+function U.RefreshCastSettings(s)
+    if not s or not s.who then return end
+    for _, b in ipairs(s.who) do b:Paint(b.key == U.castSel) end
+    local cfg = UC(U.castSel)
+    local where = cfg.cast or "dessous"
+    for _, b in ipairs(s.place) do b:Paint(b.value == where) end
+    s.h:SetText(tostring(tonumber(cfg.castH) or 18))
+    s.w:SetText(math.floor((tonumber(cfg.castW) or 1) * 100 + .5) .. " %")
+    s.icon.text:SetText(cfg.castIcon == false and "Icône : non" or "Icône : oui")
+    s.icon:Paint(cfg.castIcon ~= false)
+    s.name.text:SetText(cfg.castName == false and "Nom : non" or "Nom : oui")
+    s.name:Paint(cfg.castName ~= false)
+    s.time.text:SetText(cfg.castTime == false and "Temps : non" or "Temps : oui")
+    s.time:Paint(cfg.castTime ~= false)
+    local c = U.Config()
+    s.blizz.text:SetText(c.blizzCast and "Celle du jeu : affichée" or "Celle du jeu : cachée")
+    s.blizz:Paint(not c.blizzCast)
 end
 
 addon.extraTabs = addon.extraTabs or {}
