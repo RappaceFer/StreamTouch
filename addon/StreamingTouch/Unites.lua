@@ -167,23 +167,34 @@ function U.Build(d)
     f.sel:SetVertexColor(1, .82, .2, .35)
     f.sel:SetBlendMode("ADD")
     f.sel:Hide()
-    -- Les évènements de ce personnage seulement.
-    f.ev = CreateFrame("Frame", nil, f)
-    for _, e in ipairs({"UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER",
-        "UNIT_NAME_UPDATE", "UNIT_LEVEL", "UNIT_FACTION", "UNIT_CONNECTION", "UNIT_FLAGS", "UNIT_AURA"}) do
-        pcall(f.ev.RegisterUnitEvent, f.ev, e, d.unit)
-    end
-    f.ev:SetScript("OnEvent", function(_, e)
-        if e == "UNIT_HEALTH" or e == "UNIT_MAXHEALTH" then pcall(U.Health, f)
-        elseif e == "UNIT_POWER_UPDATE" or e == "UNIT_MAXPOWER" then pcall(U.Power, f) pcall(U.ClassPower)
-        elseif e == "UNIT_AURA" then pcall(U.Auras, f)
-        else pcall(U.Full, f) end
-    end)
     f:SetScript("OnShow", function(self) pcall(U.Full, self) end)
     RegisterUnitWatch(f)
     U.frames[#U.frames + 1] = f
     return f
 end
+
+-- 4.5.2 : un seul écouteur (comme oUF dans ElvUI) : chaque évènement va au cadre qui montre cette unité
+-- (aussi pendant l'aperçu, où la cible montre le joueur). Les évènements « rapides » arrivent à chaque coup.
+local KIND = {UNIT_HEALTH = "hp", UNIT_HEALTH_FREQUENT = "hp", UNIT_MAXHEALTH = "hp",
+    UNIT_POWER_UPDATE = "pp", UNIT_POWER_FREQUENT = "pp", UNIT_MAXPOWER = "pp", UNIT_DISPLAYPOWER = "full",
+    UNIT_NAME_UPDATE = "full", UNIT_LEVEL = "full", UNIT_FACTION = "full", UNIT_CONNECTION = "full",
+    UNIT_FLAGS = "full", UNIT_AURA = "aura"}
+U.disp = CreateFrame("Frame")
+for e in pairs(KIND) do pcall(U.disp.RegisterEvent, U.disp, e) end
+U.disp:SetScript("OnEvent", function(_, e, unit)
+    if not unit or not U.On() then return end
+    local kind = KIND[e]
+    for _, f in ipairs(U.frames) do
+        if f.unit == unit and f:IsShown() then
+            if kind == "hp" then pcall(U.Health, f)
+            elseif kind == "pp" then
+                pcall(U.Power, f)
+                if f.key == "player" then pcall(U.ClassPower) end
+            elseif kind == "aura" then pcall(U.Auras, f)
+            else pcall(U.Full, f) end
+        end
+    end
+end)
 
 -- Couleurs.
 local function ClassColor(unit)
@@ -640,7 +651,11 @@ end
 -- Onglet « Cadres » ouvert : la cible, le familier et la cible de la cible montrent ton personnage
 -- (pour voir chaque réglage), et tous les cadres passent devant le menu. Menu fermé : tout redevient normal.
 function U.Test(on)
-    if InCombatLockdown() then return end
+    if InCombatLockdown() then
+        -- Fermé en combat : l'aperçu se termine dès la fin du combat.
+        if not on then addon.AfterCombat("unitesTest", function() U.Test(false) end) end
+        return
+    end
     on = on and U.On() and true or false
     if (U.testing or false) == on then return end
     U.testing = on
