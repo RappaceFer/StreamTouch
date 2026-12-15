@@ -625,6 +625,10 @@ do
         return true
     end
     local function Update()
+        if addon.unites and addon.unites.On and addon.unites.On() then
+            if orbs then orbs:Hide() end
+            return
+        end
         local o = Build()
         if not o then return end
         if not Wanted() then o:Hide() return end

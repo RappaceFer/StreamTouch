@@ -180,6 +180,18 @@ function G.Build()
     close:SetPoint("TOPRIGHT", -8, -8)
     close:SetScript("OnClick", function() p:Hide() end)
     p.close = close
+    -- 4.5.0 : « Voir derrière » : le menu devient presque transparent (on voit ce qu'on règle) ; on le touche encore.
+    p.see = Pill(p, 190, 38, "Voir derrière", function(self)
+        G.see = not G.see
+        p:SetAlpha(G.see and .3 or 1)
+        self:Paint(G.see)
+    end, "Interface\Icons\INV_Misc_Spyglass_02")
+    p.see:SetPoint("RIGHT", close, "LEFT", -12, 0)
+    p:HookScript("OnHide", function()
+        G.see = nil
+        p:SetAlpha(1)
+        p.see:Paint(false)
+    end)
 
     -- Catégories, en liste à gauche dans un cadre en creux.
     local side = CreateFrame("Frame", nil, p, "BackdropTemplate")

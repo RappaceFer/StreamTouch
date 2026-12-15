@@ -77,11 +77,16 @@ local function Short(fs, v)
 end
 -- Le pourcentage, même quand les valeurs sont secrètes (le jeu le calcule lui-même).
 local function Percent(unit, power)
-    local fn = power and UnitPowerPercent or UnitHealthPercent
-    if fn and CurveConstants and CurveConstants.ScaleTo100 then
-        local ok, v = pcall(fn, unit, true, CurveConstants.ScaleTo100)
-        if ok and v ~= nil then return v end
+    if not (CurveConstants and CurveConstants.ScaleTo100) then return nil end
+    local ok, v
+    if power then
+        if not UnitPowerPercent then return nil end
+        ok, v = pcall(UnitPowerPercent, unit, UnitPowerType(unit), false, CurveConstants.ScaleTo100)
+    else
+        if not UnitHealthPercent then return nil end
+        ok, v = pcall(UnitHealthPercent, unit, true, CurveConstants.ScaleTo100)
     end
+    if ok and v ~= nil then return v end
     return nil
 end
 local function Fill(fs, unit, cur, max, power)
@@ -165,12 +170,13 @@ function U.Build(d)
     -- Les évènements de ce personnage seulement.
     f.ev = CreateFrame("Frame", nil, f)
     for _, e in ipairs({"UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER",
-        "UNIT_NAME_UPDATE", "UNIT_LEVEL", "UNIT_FACTION", "UNIT_CONNECTION", "UNIT_FLAGS"}) do
+        "UNIT_NAME_UPDATE", "UNIT_LEVEL", "UNIT_FACTION", "UNIT_CONNECTION", "UNIT_FLAGS", "UNIT_AURA"}) do
         pcall(f.ev.RegisterUnitEvent, f.ev, e, d.unit)
     end
     f.ev:SetScript("OnEvent", function(_, e)
         if e == "UNIT_HEALTH" or e == "UNIT_MAXHEALTH" then pcall(U.Health, f)
-        elseif e == "UNIT_POWER_UPDATE" or e == "UNIT_MAXPOWER" then pcall(U.Power, f)
+        elseif e == "UNIT_POWER_UPDATE" or e == "UNIT_MAXPOWER" then pcall(U.Power, f) pcall(U.ClassPower)
+        elseif e == "UNIT_AURA" then pcall(U.Auras, f)
         else pcall(U.Full, f) end
     end)
     f:SetScript("OnShow", function(self) pcall(U.Full, self) end)
@@ -231,7 +237,8 @@ function U.Power(f)
     local _, token = UnitPowerType(unit)
     local c = token and PowerBarColor and PowerBarColor[token]
     if c then f.pp:SetStatusBarColor(c.r, c.g, c.b) else f.pp:SetStatusBarColor(.2, .4, .95) end
-    if f.big then Fill(f.ppText, unit, cur, max, true) else f.ppText:SetText("") end
+    local none = not Secret(max) and (max or 0) <= 0
+    if f.big and not none then Fill(f.ppText, unit, cur, max, true) else f.ppText:SetText("") end
 end
 local LOOK = {elite = {"ÉLITE", 1, .82, .3}, worldboss = {"BOSS", 1, .25, .2},
     rare = {"RARE", .8, .85, .95}, rareelite = {"RARE ÉLITE", .78, .5, 1}}
@@ -280,6 +287,8 @@ function U.Full(f)
     f.lead:SetShown(lead)
     U.Health(f)
     U.Power(f)
+    pcall(U.Auras, f)
+    if f.key == "player" then pcall(U.ClassPower) end
     if addon.JcJIcone and (f.key == "player" or f.key == "target") then pcall(addon.JcJIcone, f.unit, f) end
 end
 
@@ -312,6 +321,7 @@ function U.Style(f)
     f.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", fs, "OUTLINE")
     f.hpText:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", math.max(9, fs - 1), "OUTLINE")
     U.Place(f)
+    pcall(U.Auras, f)
     -- Caché à la demande : plus surveillé (le joueur et les autres).
     if cfg.off then
         UnregisterUnitWatch(f)
@@ -392,6 +402,273 @@ C_Timer.NewTicker(.5, function()
     local f = d and d.frame
     if f and f:IsShown() then pcall(U.Full, f) end
 end)
+
+-- ===== 4.5.0 : effets au-dessus ou au-dessous du cadre (comme ElvUI) ==============================
+-- Réglages par cadre : buffs / debuffs = "dessus", "dessous" ou "non" ; taille des icônes ; nombre ;
+-- sur la cible, seulement les affaiblissements posés par toi (oui par défaut).
+U.AURA_DEFAULT = {
+    player = {buffs = "non", debuffs = "dessus"},
+    target = {buffs = "dessous", debuffs = "dessus"},
+    pet = {buffs = "non", debuffs = "dessous"},
+    targettarget = {buffs = "non", debuffs = "non"},
+}
+local function Where(f, which)
+    local cfg = UC(f.key)
+    return cfg[which] or (U.AURA_DEFAULT[f.key] or {})[which] or "non"
+end
+local function NewIcon(row, i, size)
+    local b = CreateFrame("Frame", nil, row)
+    b:SetSize(size, size)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetPoint("TOPLEFT", 1, -1)
+    b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    b.icon:SetTexCoord(.08, .92, .08, .92)
+    b.border = b:CreateTexture(nil, "BACKGROUND")
+    b.border:SetTexture(WHITE)
+    b.border:SetAllPoints()
+    b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
+    b.cd:SetAllPoints(b.icon)
+    pcall(b.cd.SetReverse, b.cd, true)
+    pcall(b.cd.SetDrawEdge, b.cd, false)
+    pcall(b.cd.SetHideCountdownNumbers, b.cd, false)
+    b.count = Font(b, 11, "RIGHT")
+    b.count:SetPoint("BOTTOMRIGHT", 1, 0)
+    b.count:SetDrawLayer("OVERLAY", 7)
+    b:EnableMouse(true)
+    b:SetScript("OnEnter", function(self)
+        if not self.index then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+        pcall(GameTooltip.SetUnitAura, GameTooltip, self.unit, self.index, self.filter)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    row.icons[i] = b
+    return b
+end
+local function Row(f, which)
+    local row = f[which]
+    if not row then
+        row = CreateFrame("Frame", nil, UIParent)
+        row:SetFrameStrata("LOW")
+        row.icons = {}
+        f[which] = row
+    end
+    return row
+end
+-- Le bas du cadre, ressources de classe comprises (les effets « dessous » se mettent sous elles).
+local function Bottom(f)
+    local low = f
+    if f.key == "player" then
+        if U.cp and U.cp:IsShown() then low = U.cp end
+        if U.dm and U.dm:IsShown() then low = U.dm end
+    end
+    return low
+end
+function U.Auras(f)
+    if not f or not f.unit then return end
+    local cfg = UC(f.key)
+    local size = tonumber(cfg.auraSize) or ((f.key == "player" or f.key == "target") and 26 or 20)
+    local max = tonumber(cfg.auraMax) or 8
+    local top = 18
+    for _, which in ipairs({"debuffs", "buffs"}) do
+        local where = Where(f, which)
+        local row = Row(f, which)
+        row:SetFrameStrata(f:GetFrameStrata())
+        if where == "non" or not f:IsShown() or not UnitExists(f.unit) or not C_UnitAuras then
+            row:Hide()
+        else
+            local filter = which == "buffs" and "HELPFUL" or "HARMFUL"
+            if which == "debuffs" and f.key == "target" and cfg.mine ~= false then filter = "HARMFUL|PLAYER" end
+            local n = 0
+            for i = 1, 40 do
+                if n >= max then break end
+                local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, f.unit, i, filter)
+                if not ok or not a then break end
+                n = n + 1
+                local b = row.icons[n] or NewIcon(row, n, size)
+                b:SetSize(size, size)
+                b.unit, b.index, b.filter = f.unit, i, filter
+                pcall(b.icon.SetTexture, b.icon, a.icon)
+                -- Le nombre de charges (le jeu l'écrit lui-même, même secret).
+                local shown = false
+                if C_UnitAuras.GetAuraApplicationDisplayCount and a.auraInstanceID then
+                    local ok2, txt = pcall(C_UnitAuras.GetAuraApplicationDisplayCount, f.unit, a.auraInstanceID, 2, 99)
+                    if ok2 then shown = pcall(b.count.SetText, b.count, txt) end
+                end
+                if not shown and not pcall(function() b.count:SetText((a.applications or 0) > 1 and a.applications or "") end) then
+                    b.count:SetText("")
+                end
+                -- Le temps qui reste : la roue du jeu (et ses chiffres).
+                local done = false
+                if C_UnitAuras.GetAuraDuration and b.cd.SetCooldownFromDurationObject and a.auraInstanceID then
+                    local ok3, d = pcall(C_UnitAuras.GetAuraDuration, f.unit, a.auraInstanceID)
+                    if ok3 and d then done = pcall(b.cd.SetCooldownFromDurationObject, b.cd, d) end
+                end
+                if not done then
+                    if not pcall(function()
+                        if a.duration and a.duration > 0 then b.cd:SetCooldown(a.expirationTime - a.duration, a.duration)
+                        else b.cd:Clear() end
+                    end) then pcall(b.cd.Clear, b.cd) end
+                end
+                -- Bord : la couleur du type de l'affaiblissement (magie bleu, poison vert…).
+                local c
+                if which == "debuffs" then pcall(function() c = DebuffTypeColor[a.dispelName or "none"] end) end
+                c = c or (which == "debuffs" and {r = .8, g = 0, b = 0} or {r = .35, g = .35, b = .35})
+                b.border:SetVertexColor(c.r, c.g, c.b, 1)
+                b:ClearAllPoints()
+                b:SetPoint("LEFT", row, "LEFT", (n - 1) * (size + 3), 0)
+                b:Show()
+            end
+            for j = n + 1, #row.icons do row.icons[j]:Hide() end
+            row:SetSize(math.max(1, n * (size + 3)), size)
+            row:SetScale(f:GetScale())
+            row:ClearAllPoints()
+            if where == "dessus" then
+                row:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, top)
+                top = top + size + 4
+            else
+                row:SetPoint("TOPLEFT", Bottom(f), "BOTTOMLEFT", 0, -5)
+            end
+            row:SetShown(n > 0)
+        end
+    end
+    -- Deux rangées « dessous » : la seconde sous la première.
+    if Where(f, "buffs") == "dessous" and Where(f, "debuffs") == "dessous" and f.debuffs and f.debuffs:IsShown() then
+        f.buffs:ClearAllPoints()
+        f.buffs:SetPoint("TOPLEFT", f.debuffs, "BOTTOMLEFT", 0, -4)
+    end
+end
+
+-- ===== 4.5.0 : ressources de classe sous le joueur (comme ElvUI) =================================
+-- Points de combo (voleur, druide en félin) : 5 cases qui se remplissent, même en combat (une barre par
+-- case, le jeu la remplit sans rien comparer). Druide en ours ou en félin : une fine barre de mana.
+local COMBO = Enum and Enum.PowerType and Enum.PowerType.ComboPoints or 4
+local MANA = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
+function U.ClassPower()
+    local d = U.byKey.player
+    local f = d and d.frame
+    if not f then return end
+    local _, class = UnitClass("player")
+    if not U.cp then
+        local cp = CreateFrame("Frame", nil, f)
+        cp.list = {}
+        for i = 1, 5 do
+            local b = CreateFrame("StatusBar", nil, cp)
+            b:SetMinMaxValues(i - 1, i)
+            b.bg = b:CreateTexture(nil, "BACKGROUND")
+            b.bg:SetAllPoints()
+            b.bg:SetColorTexture(0, 0, 0, .7)
+            cp.list[i] = b
+        end
+        U.cp = cp
+        local dm = CreateFrame("StatusBar", nil, f)
+        dm.bg = dm:CreateTexture(nil, "BACKGROUND")
+        dm.bg:SetAllPoints()
+        dm.bg:SetColorTexture(0, 0, 0, .7)
+        U.dm = dm
+    end
+    local cp, dm = U.cp, U.dm
+    local w = f:GetWidth()
+    local tex = Texture()
+    -- Points de combo.
+    local want = (class == "ROGUE" or class == "DRUID") and UnitExists("target")
+    if want and class == "DRUID" then
+        local ok, form = pcall(GetShapeshiftFormID)
+        want = ok and form == 1
+    end
+    if want and UnitCanAttack and not UnitCanAttack("player", "target") then want = false end
+    if want then
+        local points
+        if GetComboPoints then
+            local ok, v = pcall(GetComboPoints, "player", "target")
+            if ok then points = v end
+        end
+        if points == nil then
+            local ok, v = pcall(UnitPower, "player", COMBO)
+            if ok then points = v end
+        end
+        local gap = 3
+        local bw = (w - 4 * gap) / 5
+        cp:SetSize(w, 9)
+        cp:ClearAllPoints()
+        cp:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -4)
+        for i, b in ipairs(cp.list) do
+            b:SetStatusBarTexture(tex)
+            b:SetStatusBarColor(1, .78, .25)
+            b:SetSize(bw, 9)
+            b:ClearAllPoints()
+            b:SetPoint("LEFT", (i - 1) * (bw + gap), 0)
+            if points ~= nil then pcall(b.SetValue, b, points) end
+        end
+        cp:Show()
+        if ComboFrame then pcall(ComboFrame.SetAlpha, ComboFrame, 0) end
+    else
+        cp:Hide()
+    end
+    -- Mana du druide quand une forme utilise la rage ou l'énergie.
+    local showMana = false
+    if class == "DRUID" then
+        local ok, pt = pcall(UnitPowerType, "player")
+        showMana = ok and not Secret(pt) and pt ~= MANA
+    end
+    if showMana then
+        dm:SetStatusBarTexture(tex)
+        local c = PowerBarColor and PowerBarColor.MANA
+        dm:SetStatusBarColor(c and c.r or .2, c and c.g or .4, c and c.b or .95)
+        dm:SetSize(w, 6)
+        dm:ClearAllPoints()
+        if cp:IsShown() then dm:SetPoint("TOPLEFT", cp, "BOTTOMLEFT", 0, -3)
+        else dm:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -4) end
+        pcall(dm.SetMinMaxValues, dm, 0, UnitPowerMax("player", MANA))
+        pcall(dm.SetValue, dm, UnitPower("player", MANA))
+        dm:Show()
+    else
+        dm:Hide()
+    end
+end
+do
+    local e = CreateFrame("Frame")
+    for _, ev in ipairs({"PLAYER_TARGET_CHANGED", "UPDATE_SHAPESHIFT_FORM", "UNIT_POWER_FREQUENT",
+        "PLAYER_COMBO_POINTS", "UNIT_COMBO_POINTS"}) do pcall(e.RegisterEvent, e, ev) end
+    e:SetScript("OnEvent", function(_, ev, unit)
+        if not U.On() then return end
+        if ev == "UNIT_POWER_FREQUENT" and unit ~= "player" then return end
+        pcall(U.ClassPower)
+        local d = U.byKey.player
+        if d and d.frame then pcall(U.Auras, d.frame) end
+    end)
+end
+
+-- ===== 4.5.0 : aperçu pendant les réglages ======================================================
+-- Onglet « Cadres » ouvert : la cible, le familier et la cible de la cible montrent ton personnage
+-- (pour voir chaque réglage), et tous les cadres passent devant le menu. Menu fermé : tout redevient normal.
+function U.Test(on)
+    if InCombatLockdown() then return end
+    on = on and U.On() and true or false
+    if (U.testing or false) == on then return end
+    U.testing = on
+    for _, f in ipairs(U.frames) do
+        local d = f.def
+        if on then
+            f:SetFrameStrata("TOOLTIP")
+            if d.unit ~= "player" and not UC(f.key).off then
+                UnregisterUnitWatch(f)
+                f:SetAttribute("unit", "player")
+                f.unit = "player"
+                f:Show()
+            end
+        else
+            f:SetFrameStrata("LOW")
+            if f.unit ~= d.unit then
+                f:SetAttribute("unit", d.unit)
+                f.unit = d.unit
+                if not UC(f.key).off then RegisterUnitWatch(f) end
+            end
+        end
+        for _, which in ipairs({"buffs", "debuffs"}) do if f[which] then f[which]:SetFrameStrata(f:GetFrameStrata()) end end
+        if f:IsShown() then pcall(U.Full, f) end
+    end
+end
 
 -- ===== Déplacer au doigt =========================================================================
 function U.StartMove(done)
@@ -546,21 +823,54 @@ function U.BuildSettings(page, G)
     s.heightLabel:SetPoint("TOPLEFT", 440, -324)
     s.height = Stepper(s, 500, -314, function() Step("height", -.1, .6, 2) end, function() Step("height", .1, .6, 2) end)
 
-    Section(s, "Place", 0, -362, 600)
+    -- 4.5.0 : les effets du cadre choisi.
+    s.buffsLabel = Font2(s, "GameFontNormalSmall", "Améliorations")
+    s.buffsLabel:SetPoint("TOPLEFT", 0, -366)
+    s.debuffsLabel = Font2(s, "GameFontNormalSmall", "Affaiblissements")
+    s.debuffsLabel:SetPoint("TOPLEFT", 0, -406)
+    s.aura = {}
+    for r, which in ipairs({"buffs", "debuffs"}) do
+        s.aura[which] = {}
+        for i, w in ipairs({{"dessus", "Dessus"}, {"dessous", "Dessous"}, {"non", "Non"}}) do
+            local b = Pill(s, 96, 32, w[2], function() UC(U.sel)[which] = w[1] Changed() end)
+            b:SetPoint("TOPLEFT", 120 + (i - 1) * 100, -356 - (r - 1) * 40)
+            b.value = w[1]
+            s.aura[which][i] = b
+        end
+    end
+    s.mine = Pill(s, 200, 32, "", function()
+        local cfg = UC(U.sel)
+        cfg.mine = cfg.mine == false and nil or false
+        Changed()
+    end)
+    s.mine:SetPoint("TOPLEFT", 430, -396)
+    s.auraSizeLabel = Font2(s, "GameFontNormalSmall", "Icônes")
+    s.auraSizeLabel:SetPoint("TOPLEFT", 430, -366)
+    s.auraSize = Stepper(s, 480, -356, function()
+        local cfg = UC(U.sel)
+        cfg.auraSize = math.max(14, (tonumber(cfg.auraSize) or 24) - 2)
+        Changed()
+    end, function()
+        local cfg = UC(U.sel)
+        cfg.auraSize = math.min(48, (tonumber(cfg.auraSize) or 24) + 2)
+        Changed()
+    end)
+    Section(s, "Place", 0, -442, 600)
     s.move = Pill(s, 240, 38, "Déplacer les cadres", function()
         if G.panel then G.panel:Hide() end
         U.StartMove(function() if not InCombatLockdown() and G.Open then G.Open(page.tabIndex) end end)
     end, "Interface\\Icons\\Ability_Rogue_Sprint")
-    s.move:SetPoint("TOPLEFT", 0, -386)
+    s.move:SetPoint("TOPLEFT", 0, -466)
     s.back = Pill(s, 200, 38, "Remettre à sa place", function()
         UC(U.sel).pos = nil
         Changed()
     end)
     s.back:SetPoint("LEFT", s.move, "RIGHT", 8, 0)
-    s.help = Font2(s, "GameFontDisableSmall", "Toucher un cadre cible le personnage, même en combat. Chaque appareil garde ses places et tailles.")
-    s.help:SetPoint("TOPLEFT", 0, -434)
-    s.help:SetWidth(600)
-    s.help:SetJustifyH("LEFT")
+    -- Le menu fermé : les cadres de test redeviennent normaux.
+    if G.panel and not G.panel.stUniteHook then
+        G.panel.stUniteHook = true
+        G.panel:HookScript("OnHide", function() pcall(U.Test, false) end)
+    end
 end
 
 function U.RefreshSettings(s)
@@ -586,6 +896,17 @@ function U.RefreshSettings(s)
     s.size:SetText(Pct(cfg.scale))
     s.width:SetText(Pct(cfg.width))
     s.height:SetText(Pct(cfg.height))
+    local f = U.byKey[U.sel] and U.byKey[U.sel].frame
+    for _, which in ipairs({"buffs", "debuffs"}) do
+        local where = f and Where(f, which) or "non"
+        for _, b in ipairs(s.aura[which]) do b:Paint(b.value == where) end
+    end
+    s.mine:SetShown(U.sel == "target")
+    s.mine.text:SetText(cfg.mine == false and "Tous les affaiblissements" or "Seulement les miens")
+    s.mine:Paint(cfg.mine ~= false)
+    s.auraSize:SetText(tostring(tonumber(cfg.auraSize) or ((U.sel == "player" or U.sel == "target") and 26 or 20)))
+    -- Cet onglet est ouvert : aperçu.
+    pcall(U.Test, s:IsVisible())
 end
 
 addon.extraTabs = addon.extraTabs or {}
