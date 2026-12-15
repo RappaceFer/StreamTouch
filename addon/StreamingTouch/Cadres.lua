@@ -346,6 +346,8 @@ do
         focus = "FocusFrame", party1 = "PartyMemberFrame1", party2 = "PartyMemberFrame2", party3 = "PartyMemberFrame3",
         party4 = "PartyMemberFrame4"}
     local function Apply()
+        -- 4.4.0 : nos cadres sont là (Unites.lua) : ceux du jeu sont rangés, rien à épurer.
+        if addon.unites and addon.unites.On and addon.unites.On() then pcall(addon.PlacerJcJ) return end
         for _, name in ipairs(ART) do Zero(_G[name]) end
         for key, name in pairs(FRAMES) do
             local frame = _G[name]
