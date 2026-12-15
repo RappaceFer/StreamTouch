@@ -5030,7 +5030,13 @@ function R.RefreshEditor()
     e.addPage:SetPoint("LEFT", e.tabs[math.max(1, #pages)], "RIGHT", 10, 0)
     e.addPage:SetShown(#pages < R.MAXPAGES)
 
-    e.gridTitle:SetText((page.name or "Page") .. " : " .. #page.items .. " / " .. R.MAXITEMS .. " boutons")
+    local shown, later = #page.items, 0
+    if R.opts.hideUnknown and R.Known then
+        shown = 0
+        for _, it in ipairs(page.items) do if R.Known(it) then shown = shown + 1 else later = later + 1 end end
+    end
+    e.gridTitle:SetText((page.name or "Page") .. " : " .. shown .. " / " .. R.MAXITEMS .. " boutons"
+        .. (later > 0 and (" (+" .. later .. " pas encore appris)") or ""))
     for i, t in ipairs(e.slots) do
         local item = page.items[i]
         if item then
