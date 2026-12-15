@@ -185,7 +185,7 @@ function G.Build()
         G.see = not G.see
         p:SetAlpha(G.see and .3 or 1)
         self:Paint(G.see)
-    end, "Interface\Icons\INV_Misc_Spyglass_02")
+    end, "Interface\\Icons\\INV_Misc_Spyglass_02")
     p.see:SetPoint("RIGHT", close, "LEFT", -12, 0)
     p:HookScript("OnHide", function()
         G.see = nil
