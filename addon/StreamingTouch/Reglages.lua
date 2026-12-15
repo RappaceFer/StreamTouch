@@ -318,6 +318,17 @@ function G.Build()
         else addon.Note("aucun modèle : enregistre d'abord tes réglages sur ton personnage principal.") end
     end)
     prendre:SetPoint("TOPLEFT", 310, -388)
+    -- 4.2.0 : l'appareil. Chaque mode garde sa propre disposition (places et tailles), les sorts restent les mêmes.
+    Section(a, "Appareil (chacun garde sa disposition)", 0, -432, 600)
+    a.modes = {}
+    for i, d in ipairs({{false, "Auto", 200}, {"smartphone", "Smartphone", 140}, {"tablette", "Tablette", 140},
+        {"tv", "TV + manette", 150}}) do
+        local mode = d[1] or nil
+        local b = Pill(a, d[3], 34, d[2], function() if addon.modes then addon.modes.Force(mode) end end)
+        b:SetPoint("TOPLEFT", ({0, 210, 360, 510})[i], -454)
+        b.mode = mode
+        a.modes[i] = b
+    end
     if StaticPopupDialogs then StaticPopupDialogs["STREAMINGTOUCH_PRENDRE_MODELE"] = {
         text = "Remplacer les réglages de Streaming Touch de ce personnage par ceux de ton modèle ?\n\nL'interface va se recharger.",
         button1 = "Oui", button2 = "Annuler", timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
@@ -750,6 +761,11 @@ function G.Refresh()
         local on = not db[b.field]
         b.text:SetText(b.label .. (on and " : oui" or " : non"))
         b:Paint(on)
+    end
+
+    if a.modes and addon.modes then
+        for _, b in ipairs(a.modes) do b:Paint(b.mode == db.modeForce) end
+        a.modes[1].text:SetText("Auto : " .. (addon.modes.NAMES[addon.modes.Detect()] or "?"))
     end
 
     local s = p.pages[2]
