@@ -588,6 +588,18 @@ function G.Build()
         spells.Apply()
         G.Refresh()
     end)
+    -- 4.3.1 : rotation de l'arc (pas de 5°) ; « 0° » le remet droit.
+    z.rotLabel = Font(z, "GameFontNormalSmall", "Rotation", 1, .82, .32)
+    z.rotLabel:SetPoint("TOPLEFT", 0, -374)
+    local function Rot(delta)
+        local cfg = spells.Config()
+        local v = delta and math.max(-180, math.min(180, (tonumber(cfg.arcRot) or 0) + delta)) or nil
+        if v == 0 then v = nil end
+        cfg.arcRot = v
+        spells.Apply()
+        G.Refresh()
+    end
+    z.rot = Stepper(z, 70, -364, function() Rot(-5) end, function() Rot(5) end, "0°", function() Rot(nil) end)
     z.move = Pill(z, 300, 40, "Déplacer l'arc", function()
         p:Hide()
         spells.StartMove(function() if not InCombatLockdown() then G.Open(4) end end)
@@ -818,6 +830,8 @@ function G.Refresh()
     local gap = tonumber(spellCfg.gap) or 0
     z.gap:SetText((gap > 0 and "+" or "") .. gap)
     z.size:SetText(Percent(spellCfg.scale))
+    local rot = tonumber(spellCfg.arcRot) or 0
+    z.rot:SetText((rot > 0 and "+" or "") .. rot .. "°")
     local rows = addon.Rangees and addon.Rangees() or 1
     z.rows1:Paint(rows == 1)
     z.rows2:Paint(rows == 2)

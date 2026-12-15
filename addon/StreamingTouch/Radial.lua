@@ -2804,6 +2804,9 @@ function R.Layout()
         local r = R.StickRadius() / ringScale + itemSize / 2 + 10 + (tonumber(cfg.gap) or 0) / ringScale
         rings.r = r
         rings.from, rings.to = R.ArcEnds(r * ringScale, (itemSize / 2 + 3) * ringScale)
+        -- 4.3.1 : l'arc tourne autour de son centre (les sorts restent droits, seules leurs places bougent).
+        local rot = tonumber(cfg.arcRot) or 0
+        rings.from, rings.to = rings.from + rot, rings.to + rot
         rItem = r
         for p = 1, count do
             local n = R.opts.fixed and math.max(#visible[p], R.MAXITEMS) or #visible[p]

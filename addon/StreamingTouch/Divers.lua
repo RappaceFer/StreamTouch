@@ -423,8 +423,8 @@ function Q.FollowPlace(i, n, size, gap)
     -- Rayon dans les unités de l'arc, puis converti dans les nôtres.
     local rArc = g.r + g.item / 2 + 10 + (g.label or 0) + (g.sat or 0)
     local r = rArc * ringScale / myScale + size / 2 + 4
-    -- 4.3.0 : deux rangées (comme l'arc) : la seconde moitié des boutons, une rangée plus loin.
-    if addon.Rangees and addon.Rangees() == 2 and n > 4 then
+    -- 4.3.1 : deux rangées si on le choisit (page Barre) : la seconde moitié des boutons, une rangée plus loin.
+    if tonumber(Q.Config().rows) == 2 and n > 4 then
         local per = math.ceil(n / 2)
         if i > per then
             i = i - per
@@ -1027,6 +1027,17 @@ function Q.BuildSettings(s, G)
     s.pet:SetPoint("LEFT", s.list, "RIGHT", 8, 0)
     s.help = Font(s, "GameFontHighlightSmall", "Pour ajouter : ouvre le grimoire (ou un sac) à côté de ce panneau, prends un sort ou un objet avec le doigt et lâche-le sur une case ci-dessus (ou n'importe où ici, ou sur le rond doré). Un groupe entier (Aspects, Pistage…) devient un seul bouton qui s'ouvre. « + Sous-barre » : un bouton à remplir toi-même (nourriture, potions…). Touche une case pour la choisir, puis < > pour la déplacer, ou « Retirer ».")
     s.help:SetPoint("TOPLEFT", 0, -320)
+    -- 4.3.1 : quand la barre suit l'arc : une rangée (comme avant) ou deux rangées.
+    Section(s, "Rangées (quand la barre suit l'arc)", 0, -430, 600)
+    local function Rows(v)
+        Q.Config().rows = v
+        if not InCombatLockdown() then pcall(Q.Layout) end
+        G.Refresh()
+    end
+    s.rows1 = Pill(s, 130, 36, "1 rangée", function() Rows(nil) end)
+    s.rows1:SetPoint("TOPLEFT", 0, -454)
+    s.rows2 = Pill(s, 150, 36, "2 rangées", function() Rows(2) end)
+    s.rows2:SetPoint("LEFT", s.rows1, "RIGHT", 8, 0)
     s.help:SetWidth(600)
     s.help:SetJustifyH("LEFT")
     -- Le groupe choisi : sa forme ; pour une sous-barre à soi, aussi son nom et ce qu'elle contient.
@@ -1108,6 +1119,11 @@ function Q.RefreshSettings(s)
     local g = s.group
     g:SetShown(item ~= nil)
     s.help:SetShown(item == nil)
+    if s.rows1 then
+        local two = tonumber(Q.Config().rows) == 2
+        s.rows1:Paint(not two)
+        s.rows2:Paint(two)
+    end
     if not item then return end
     local label = Q.Look(item)
     g.title:SetText("Le groupe « " .. tostring(label) .. " » s'ouvre en :")
