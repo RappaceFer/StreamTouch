@@ -457,6 +457,7 @@ function M.BuildSettings(page, G)
     s:SetPoint("TOPLEFT", 0, -42)
     s:SetSize(668, 400)
     page.carte = s
+    s:SetPoint("TOPLEFT", 0, 0)
     Section(s, "Mini-carte", 0, 0, 290)
     s.on = Pill(s, 120, 30, "Activée", function() M.Set("on", true) end)
     s.on:SetPoint("TOPLEFT", 0, -22)

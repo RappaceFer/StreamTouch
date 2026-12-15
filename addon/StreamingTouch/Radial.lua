@@ -3632,21 +3632,9 @@ local function Text(parent, template, value)
     f:SetText(value or "")
     return f
 end
+-- 4.1.1 : le bouton du jeu (Style.lua), comme dans le reste du menu.
 local function Push(parent, width, height, value, onClick)
-    local b = CreateFrame("Button", nil, parent)
-    b:SetSize(width, height)
-    Capsule(b, height)
-    local label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    label:SetPoint("CENTER")
-    b:SetFontString(label)
-    b:SetText(value)
-    b:SetScript("OnEnter", function(self) self:Look(false, true) end)
-    b:SetScript("OnLeave", function(self) self:Look(false) end)
-    b:SetScript("OnMouseDown", function(self) self:Look(false, true, true) end)
-    b:SetScript("OnMouseUp", function(self) self:Look(false, self.IsMouseOver and self:IsMouseOver()) end)
-    b:SetScript("OnClick", onClick)
-    b:Look(false)
-    return b
+    return addon.UI.Button(parent, width, height, value, onClick)
 end
 local function Tile(parent, size, onClick)
     local b = CreateFrame("Button", nil, parent)

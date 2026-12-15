@@ -86,6 +86,14 @@ function UI.Button(parent, width, height, text, onClick, icon)
     b:SetScript("OnEnter", function(self) self:Look(self.on, true) end)
     b:SetScript("OnLeave", function(self) self:Paint(self.on) end)
     b:SetScript("OnClick", onClick)
+    -- 4.1.1 : b:SetText / b:GetText marchent comme sur un bouton du jeu ; grisé quand il est désactivé.
+    b:SetFontString(b.text)
+    b:SetScript("OnDisable", function(self)
+        for _, t in ipairs({self.bl, self.bm, self.br}) do t:SetDesaturated(true) t:SetVertexColor(.6, .6, .6) end
+        self.check:Hide()
+        self.text:SetTextColor(.5, .5, .5)
+    end)
+    b:SetScript("OnEnable", function(self) self:Paint(self.on) end)
     b:Paint(false)
     return b
 end

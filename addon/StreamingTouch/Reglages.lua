@@ -216,7 +216,7 @@ function G.Build()
     p.pages, p.edits, p.subbars = {}, {}, {}
     for i = 1, #tabs do
         local page = CreateFrame("Frame", nil, p)
-        page:SetPoint("TOPLEFT", 216, G.editors[i] and -116 or -80)
+        page:SetPoint("TOPLEFT", 216, G.editors[i] and -126 or -80)
         page:SetSize(668, 470)
         page:Hide()
         p.pages[i] = page
@@ -239,7 +239,7 @@ function G.Build()
             bar:Hide()
             p.subbars[i] = bar
             local edit = CreateFrame("Frame", nil, p)
-            edit:SetPoint("TOPLEFT", 216, -116)
+            edit:SetPoint("TOPLEFT", 216, -126)
             edit:SetSize(668, 470)
             edit:Hide()
             p.edits[i] = edit
