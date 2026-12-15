@@ -74,6 +74,20 @@ function M.Restore(snap)
     end
 end
 
+-- 4.2.2 : les places ({x, y} depuis le coin bas gauche) passent d'un écran à l'autre en proportion.
+-- La mini-carte garde sa propre mise à l'échelle (elle note la taille de l'écran avec sa place).
+function M.Scale(oldW, oldH, W, H)
+    if not (oldW and oldH and oldW > 0 and oldH > 0) then return end
+    local db = StreamingTouchDB
+    for _, k in ipairs(M.KEYS) do
+        local h = Holder(db, k[1])
+        local v = h and h[k[2]]
+        if type(v) == "table" and tonumber(v.x) and tonumber(v.y) and not v.w then
+            v.x, v.y = v.x * W / oldW, v.y * H / oldH
+        end
+    end
+end
+
 -- Tout se replace selon les valeurs du profil (hors combat : les boutons sécurisés ne bougent pas en combat).
 function M.Reapply()
     if InCombatLockdown() then addon.AfterCombat("modes", M.Reapply) return end
@@ -98,9 +112,17 @@ function M.Check()
     if InCombatLockdown() then addon.AfterCombat("modes", M.Check) return end
     db.profils = type(db.profils) == "table" and db.profils or {}
     local mode, old = M.Mode(), db.modeActuel
+    local W, H = UIParent:GetWidth(), UIParent:GetHeight()
+    local before = type(db.modeEcran) == "table" and db.modeEcran or nil
+    db.modeEcran = {w = W, h = H}
     if mode == old then return end
     if old then db.profils[old] = M.Snapshot() end
-    if db.profils[mode] then M.Restore(db.profils[mode]) end
+    if db.profils[mode] then
+        M.Restore(db.profils[mode])
+    elseif old and before then
+        -- Jamais vu : la disposition de l'ancien appareil, mise à l'échelle de ce nouvel écran.
+        M.Scale(before.w, before.h, W, H)
+    end
     db.modeActuel = mode
     if old then
         addon.Say("mode " .. (M.NAMES[mode] or mode) .. " : sa disposition revient (celle de " .. (M.NAMES[old] or old) .. " est gardée).")

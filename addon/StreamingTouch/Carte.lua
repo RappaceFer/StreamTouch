@@ -596,3 +596,10 @@ events:SetScript("OnUpdate", function(self, elapsed)
         pcall(M.RaiseIcons)
     end
 end)
+
+-- 4.2.2 : le bouton de Streaming Touch suit la carte quand elle change de taille, de forme ou de place.
+for _, fn in ipairs({"Apply", "Place"}) do
+    if type(M[fn]) == "function" then
+        hooksecurefunc(M, fn, function() if addon.PlaceMinimapButton then pcall(addon.PlaceMinimapButton) end end)
+    end
+end

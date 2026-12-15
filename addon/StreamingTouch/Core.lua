@@ -608,12 +608,21 @@ mini.rim:SetSize(53, 53)
 mini.rim:SetPoint("TOPLEFT")
 ST.minimapButton = mini
 
+-- 4.2.2 : collé au bord de la carte, quelle que soit sa taille ; sur une carte carrée, sur le bord du carré.
 local function PlaceMini()
     local angle = math.rad(tonumber(DB().minimapAngle) or 215)
     local radius = (Minimap:GetWidth() or 140) / 2 + 10
+    local x, y = math.cos(angle), math.sin(angle)
+    local shape = GetMinimapShape and GetMinimapShape() or "ROUND"
+    if shape ~= "ROUND" then
+        local m = math.max(math.abs(x), math.abs(y))
+        if m > 0 then x, y = x / m, y / m end
+    end
     mini:ClearAllPoints()
-    mini:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
+    mini:SetPoint("CENTER", Minimap, "CENTER", x * radius, y * radius)
 end
+ST.PlaceMinimapButton = PlaceMini
+Minimap:HookScript("OnSizeChanged", function() pcall(PlaceMini) end)
 function ST.ShowMinimapButton()
     PlaceMini()
     mini:SetShown(not DB().minimapOff)
