@@ -757,9 +757,26 @@ do
             local db = _G.StreamingTouchDB
             if type(db) ~= "table" then return end
             db.errs = db.errs or {}
-            local stack = debugstack and debugstack(2, 8, 0) or ""
-            table.insert(db.errs, date("%H:%M:%S") .. " " .. event .. " " .. tostring(who) .. " " .. tostring(what) .. " | " .. stack)
+            -- 4.9.1 : la pile entière (40 lignes) : il faut voir qui a lancé la mise à jour de la carte.
+            local stack = debugstack and debugstack(2, 40, 0) or ""
+            local line = date("%H:%M:%S") .. " " .. event .. " " .. tostring(who) .. " " .. tostring(what) .. " | " .. stack
+            -- Une même rafale (même seconde, même action) n'est notée qu'une fois.
+            local key = date("%H:%M:%S") .. tostring(what)
+            if db.errsLast == key then return end
+            db.errsLast = key
+            table.insert(db.errs, line)
             while #db.errs > 30 do table.remove(db.errs, 1) end
         end)
+    end)
+end
+
+-- 4.9.1 : enquête sur l'erreur de la carte (SetPassThroughButtons) : le jeu note dans Logs\taint.log
+-- quelle ligne de quel addon a « contaminé » la carte. À retirer une fois la cause trouvée.
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function()
+        local set = (C_CVar and C_CVar.SetCVar) or SetCVar
+        if set then pcall(set, "taintLog", "1") end
     end)
 end
