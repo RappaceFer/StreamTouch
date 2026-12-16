@@ -146,7 +146,7 @@ function U.Build(d)
     f.level = Font(top, 12, "LEFT")
     f.level:SetPoint("LEFT", f.hp, "LEFT", 6, 0)
     f.tag = Font(top, 11, "RIGHT")
-    f.tag:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -2, 3)
+    f.tag:SetPoint("LEFT", f.pp, "LEFT", 6, 0) -- 4.8.6 : Élite / Rare / Boss dans le cadre aussi
     f.status = Font(top, 13)
     f.status:SetPoint("CENTER", f.hp, "CENTER", 0, 0)
     -- Marqueur de raid et chef de groupe.
@@ -760,9 +760,9 @@ function U.Auras(f)
     local cfg = UC(f.key)
     local size = tonumber(cfg.auraSize) or ((f.key == "player" or f.key == "target") and 26 or 20)
     local max = tonumber(cfg.auraMax) or 8
-    local top = 18
+    local top = 5
     local castWhere = U.CastWhere and U.CastWhere(f) or "non"
-    if castWhere == "dessus" then top = top + U.CastHeight(f) + 8 end
+    if castWhere == "dessus" then top = top + U.CastHeight(f) + 5 end
     local below
     -- 4.8.2 : les améliorations collées au cadre, les affaiblissements au-delà (dessus comme dessous).
     for _, which in ipairs({"buffs", "debuffs"}) do
@@ -896,7 +896,8 @@ function U.PlaceCast(f)
     slot:Show()
     slot:SetSize(w, h)
     slot:ClearAllPoints()
-    if where == "dessus" then slot:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, 18)
+    -- 4.8.6 : collée au cadre (le niveau est maintenant dedans, plus besoin de lui laisser la place).
+    if where == "dessus" then slot:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, 5)
     else slot:SetPoint("TOPRIGHT", Bottom(f), "BOTTOMRIGHT", 0, -5) end
     cb:ClearAllPoints()
     cb:SetPoint("TOPRIGHT")
