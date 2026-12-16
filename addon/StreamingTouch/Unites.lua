@@ -440,7 +440,7 @@ end)
 -- Réglages par cadre : buffs / debuffs = "dessus", "dessous" ou "non" ; taille des icônes ; nombre ;
 -- sur la cible, seulement les affaiblissements posés par toi (oui par défaut).
 U.AURA_DEFAULT = {
-    player = {buffs = "non", debuffs = "dessus"},
+    player = {buffs = "dessus", debuffs = "dessus"}, -- 4.8.1 : améliorations (et poisons) affichées
     target = {buffs = "dessous", debuffs = "dessus"},
     pet = {buffs = "non", debuffs = "dessous"},
     targettarget = {buffs = "non", debuffs = "non"},
@@ -578,12 +578,22 @@ local function AuraButton(size, which, ench)
         local count = tf:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
         count:SetPoint("BOTTOMRIGHT", 1, 0)
         pcall(btn.SetApplicationCount, btn, count)
+        -- Temps restant écrit sur l'icône (les chiffres du cercle dépendent d'une option du jeu).
+        local time = tf:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+        time:SetPoint("CENTER", btn, "CENTER", 0, 0)
+        count:ClearAllPoints()
+        count:SetPoint("TOPRIGHT", 1, 1)
+        if btn.SetDurationText and pcall(btn.SetDurationText, btn, time) then
+            pcall(cd.SetHideCountdownNumbers, cd, true)
+        end
         pcall(btn.SetMouseMotionEnabled, btn, true)
     end
 end
 local function Container(f, which, filter, max, size, where)
     local key = "c_" .. which
-    local w = math.floor((f:GetWidth() or 200) + .5)
+    -- En combat, la taille d'un conteneur (et parfois du cadre) est secrète : on la calcule nous-mêmes.
+    local d = f.def or {}
+    local w = math.floor((tonumber(d.w) or 200) * (tonumber(UC(f.key).width) or 1) + .5)
     local sig = table.concat({filter, max, size, where, w}, ":")
     local c = f[key]
     if c and c.sig == sig then return c end
@@ -597,7 +607,7 @@ local function Container(f, which, filter, max, size, where)
         ok, cont = pcall(CreateFrame, "AuraContainer", nil, f, "CustomAuraContainerTemplate")
     end
     if not ok or type(cont) ~= "table" or not cont.AddAuraGroup then return nil end
-    cont.sig = sig
+    cont.sig, cont.w = sig, w
     cont:SetSize(w, size)
     cont.unit = f.unit
     pcall(cont.SetUnit, cont, f.unit or "")
@@ -739,7 +749,7 @@ function U.Auras(f)
                 c:Show()
                 c:ClearAllPoints()
                 -- Place réservée : autant de lignes qu'il en faut pour le nombre maximum d'icônes.
-                local perLine = math.max(1, math.floor(((c:GetWidth() or 200) + 2) / (size + 2)))
+                local perLine = math.max(1, math.floor(((c.w or 200) + 2) / (size + 2)))
                 local lines = math.ceil((max + (c.ench and 2 or 0)) / perLine)
                 local hgt = lines * (size + 2) - 2
                 c:SetHeight(hgt)
