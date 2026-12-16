@@ -535,9 +535,56 @@ end
 -- 4.6.1 : un conteneur d'effets du jeu par rangée. Le jeu choisit, dessine et met à jour les icônes
 -- (temps restant, charges, description au toucher), même en combat et sur les ennemis. On choisit le filtre,
 -- le nombre, la taille et la place ; on habille chaque icône à sa création.
-local function Container(f, which, filter, max, size)
+-- 4.8.0 : réglé comme ElvUI (Modules/Auras/Containers.lua) : rangées « flow » de la largeur du cadre,
+-- qui montent (dessus) ou descendent (dessous), temps par un Cooldown (SetDurationCooldown), charges
+-- (SetApplicationCount), bord coloré selon le type (AddDispelTypeTexture) et enchantements d'arme
+-- (poisons…) intégrés au conteneur des améliorations du joueur.
+local FLOWDIR = AnchorUtil and AnchorUtil.FlowDirection
+local FLOWAXIS = AnchorUtil and AnchorUtil.FlowLayoutAxis
+local ENCHSLOT = _G.AuraContainerItemEnchantmentSlot
+local ENCHPLACE = _G.CustomAuraContainerItemEnchantmentPlacement
+local DISPELSTYLE = Enum and Enum.CustomAuraButtonDispelTypeTextureStyle
+U.DISPEL_CFG = {style = DISPELSTYLE and DISPELSTYLE.PreserveAsset or nil, showWhenHarmful = true,
+    showWhenHelpful = false, showWithoutDispelType = true}
+local function AuraButton(size, which, ench)
+    return function(btn)
+        pcall(btn.SetSize, btn, size, size)
+        local back = btn:CreateTexture(nil, "BACKGROUND", nil, -3)
+        back:SetColorTexture(0, 0, 0, 1)
+        back:SetAllPoints()
+        local border = btn:CreateTexture(nil, "BACKGROUND", nil, -1)
+        border:SetTexture(WHITE)
+        border:SetAllPoints()
+        if ench then
+            border:SetVertexColor(.6, .2, .8) -- enchantement d'arme : violet
+        else
+            border:SetVertexColor(0, 0, 0)
+            if which == "debuffs" then pcall(btn.AddDispelTypeTexture, btn, border, U.DISPEL_CFG) end
+        end
+        local icon = btn:CreateTexture(nil, "ARTWORK")
+        icon:SetPoint("TOPLEFT", 1, -1)
+        icon:SetPoint("BOTTOMRIGHT", -1, 1)
+        icon:SetTexCoord(.08, .92, .08, .92)
+        pcall(btn.SetIcon, btn, icon)
+        local cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
+        cd:SetAllPoints(icon)
+        pcall(cd.SetReverse, cd, true)
+        pcall(cd.SetDrawEdge, cd, false)
+        pcall(cd.SetHideCountdownNumbers, cd, false)
+        pcall(btn.SetDurationCooldown, btn, cd)
+        local tf = CreateFrame("Frame", nil, btn)
+        tf:SetAllPoints()
+        tf:SetFrameLevel(cd:GetFrameLevel() + 2)
+        local count = tf:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+        count:SetPoint("BOTTOMRIGHT", 1, 0)
+        pcall(btn.SetApplicationCount, btn, count)
+        pcall(btn.SetMouseMotionEnabled, btn, true)
+    end
+end
+local function Container(f, which, filter, max, size, where)
     local key = "c_" .. which
-    local sig = filter .. ":" .. max .. ":" .. size
+    local w = math.floor((f:GetWidth() or 200) + .5)
+    local sig = table.concat({filter, max, size, where, w}, ":")
     local c = f[key]
     if c and c.sig == sig then return c end
     if c then
@@ -545,33 +592,39 @@ local function Container(f, which, filter, max, size)
         c:Hide()
         f[key] = nil
     end
-    local ok, cont = pcall(CreateFrame, "AuraContainer", nil, f, "CustomAuraContainerTemplate")
+    local ok, cont = pcall(CreateFrame, "AuraContainer", nil, f, "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
+    if not ok or type(cont) ~= "table" then
+        ok, cont = pcall(CreateFrame, "AuraContainer", nil, f, "CustomAuraContainerTemplate")
+    end
     if not ok or type(cont) ~= "table" or not cont.AddAuraGroup then return nil end
-    cont.sig, cont.unit = sig, f.unit
-    pcall(cont.SetSize, cont, size, size)
-    pcall(cont.SetUnit, cont, f.unit)
-    pcall(cont.AddAuraGroup, cont, "st" .. which, filter, {
-        maxFrameCount = max,
-        initializeFrame = function(btn)
-            pcall(btn.SetSize, btn, size, size)
-            local edge = btn:CreateTexture(nil, "BACKGROUND")
-            edge:SetColorTexture(0, 0, 0, .85)
-            edge:SetPoint("TOPLEFT", -1, 1)
-            edge:SetPoint("BOTTOMRIGHT", 1, -1)
-            local icon = btn:CreateTexture(nil, "ARTWORK")
-            icon:SetAllPoints()
-            icon:SetTexCoord(.08, .92, .08, .92)
-            pcall(btn.SetIcon, btn, icon)
-            local time = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-            time:SetPoint("BOTTOM", btn, "BOTTOM", 0, -2)
-            if not pcall(btn.SetDurationText, btn, time, {}) then pcall(btn.SetDurationText, btn, time) end
-            local count = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-            count:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 2, 2)
-            if not pcall(btn.SetApplicationCount, btn, count, {}) then
-                pcall(btn.SetApplicationCount, btn, {fontString = count})
-            end
-        end,
-    })
+    cont.sig = sig
+    cont:SetSize(w, size)
+    cont.unit = f.unit
+    pcall(cont.SetUnit, cont, f.unit or "")
+    cont:Show()
+    -- Rangées : de gauche à droite, vers le haut (dessus) ou vers le bas (dessous), largeur du cadre.
+    if FLOWDIR then
+        local up = where == "dessus"
+        pcall(cont.SetFlowLayoutAnchorPoint, cont, up and "BOTTOMLEFT" or "TOPLEFT")
+        pcall(cont.SetFlowLayoutGrowthDirection, cont, FLOWDIR.Right, up and FLOWDIR.Up or FLOWDIR.Down)
+        if FLOWAXIS then pcall(cont.SetFlowLayoutAxis, cont, FLOWAXIS.Horizontal) end
+        pcall(cont.SetFlowLayoutPadding, cont, 0, 0, 0, 0)
+        pcall(cont.SetFlowLayoutMaximumLineSize, cont, w)
+    end
+    local layout = {elementWidth = size, elementHeight = size, elementSpacing = 2, lineSpacing = 2, groupSpacing = 2}
+    pcall(cont.AddAuraGroup, cont, "st" .. which, filter, {maxFrameCount = max, layout = layout,
+        initializeFrame = AuraButton(size, which)})
+    -- Améliorations du joueur : les enchantements d'arme passent devant, comme dans ElvUI.
+    cont.ench = nil
+    if which == "buffs" and f.key == "player" and ENCHSLOT and cont.AddItemEnchantment then
+        local grp = {initializeFrame = AuraButton(size, which, true)}
+        local a = pcall(cont.AddItemEnchantment, cont, ENCHSLOT.MainHand, grp)
+        local b = pcall(cont.AddItemEnchantment, cont, ENCHSLOT.OffHand, grp)
+        if ENCHPLACE then
+            pcall(cont.SetItemEnchantmentLayout, cont, {elementSpacing = 2, placement = ENCHPLACE.BeforeAuraGroups})
+        end
+        cont.ench = a or b
+    end
     pcall(cont.SetEnabled, cont, true)
     f[key] = cont
     return cont
@@ -675,27 +728,35 @@ function U.Auras(f)
         else
             local filter = which == "buffs" and "HELPFUL" or "HARMFUL"
             if which == "debuffs" and f.key == "target" and cfg.mine ~= false then filter = "HARMFUL|PLAYER" end
-            c = Container(f, which, filter, max, size)
+            c = Container(f, which, filter, max, size, where)
             if c then
                 -- L'aperçu change l'unité montrée : le conteneur suit.
                 if c.unit ~= f.unit then
                     c.unit = f.unit
-                    pcall(c.SetUnit, c, f.unit)
+                    pcall(c.SetUnit, c, f.unit or "")
                 end
                 pcall(c.SetEnabled, c, true)
                 c:Show()
                 c:ClearAllPoints()
-                -- Améliorations du joueur : les enchantements d'arme passent devant (a = premier élément).
+                -- Place réservée : autant de lignes qu'il en faut pour le nombre maximum d'icônes.
+                local perLine = math.max(1, math.floor(((c:GetWidth() or 200) + 2) / (size + 2)))
+                local lines = math.ceil((max + (c.ench and 2 or 0)) / perLine)
+                local hgt = lines * (size + 2) - 2
+                c:SetHeight(hgt)
                 local a = c
-                if which == "buffs" and f.key == "player" then
+                -- Ancien client sans enchantements dans le conteneur : nos icônes à nous, devant.
+                if which == "buffs" and f.key == "player" and not c.ench then
                     a = U.Enchants(f, size)
                     a:Show()
                     a:ClearAllPoints()
-                    c:SetPoint("LEFT", a, "RIGHT", 0, 0)
+                    if where == "dessus" then c:SetPoint("BOTTOMLEFT", a, "BOTTOMRIGHT", 0, 0)
+                    else c:SetPoint("TOPLEFT", a, "TOPRIGHT", 0, 0) end
+                elseif f.ench then
+                    f.ench:Hide()
                 end
                 if where == "dessus" then
                     a:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, top)
-                    top = top + size + 4
+                    top = top + hgt + 4
                 elseif below then
                     a:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -4)
                 elseif castWhere == "dessous" and f.cast then
