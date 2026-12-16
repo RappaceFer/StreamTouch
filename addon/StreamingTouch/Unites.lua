@@ -1500,7 +1500,7 @@ U.BLIZZ_XP = {"MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarConta
 function U.XPBlizz()
     if InCombatLockdown() then addon.AfterCombat("unitesXP", U.XPBlizz) return end
     local x = U.XC()
-    local hide = x.on and not x.blizz
+    local hide = (x.on and not x.blizz) or x.aucune == true -- 4.10.1 : « Aucune » cache aussi celle du jeu
     for _, name in ipairs(U.BLIZZ_XP) do
         local f = _G[name]
         if f then
@@ -1616,6 +1616,16 @@ function U.XPStyle()
     x.text:ClearAllPoints()
     if vert then x.text:SetPoint("BOTTOM", x, "TOP", 0, 3) else x.text:SetPoint("CENTER", x, "CENTER", 0, 0) end
     x.text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", math.max(9, math.min(14, vert and 11 or thick - 2)), "OUTLINE")
+    -- 4.10.1 : « % seul » : pas de barre, juste « XP 33 % » (et le repos en bleu), la taille suit l'épaisseur.
+    x.textOnly = c.style == "texte"
+    for _, part in ipairs({x.back, x.edge, x.rest, x.bar}) do part:SetShown(not x.textOnly) end
+    if x.textOnly then
+        for _, t in ipairs(x.ticks) do t:Hide() end
+        x.text:ClearAllPoints()
+        x.text:SetPoint("CENTER", x, "CENTER", 0, 0)
+        x.text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", math.max(10, math.min(32, thick + 4)), "OUTLINE")
+        x:SetSize(math.max(60, (thick + 4) * 6), math.max(14, thick + 8))
+    end
     x:Show()
     U.XPPlace()
     pcall(U.XPBlizz)
@@ -1669,7 +1679,14 @@ function U.XPUpdate()
         x.tip3 = (rested or 0) > 0 and ("Reposé : " .. Big(rested) .. " (" .. math.floor(rested / max * 100 + .5) .. " %)") or nil
     end
     local mode = c.text
-    if mode == "none" then x.text:SetText("")
+    if x.textOnly then
+        local rest = x.tip3 and x.tip3:match("%((%d+) %%%)")
+        if pct then
+            x.text:SetText("|cffffd100XP|r " .. string.format("%.0f", pct) .. " %" .. (rest and (" |cff4d9fff+" .. rest .. " %|r") or ""))
+        else
+            x.text:SetText("|cffffd100" .. (label or "") .. "|r")
+        end
+    elseif mode == "none" then x.text:SetText("")
     elseif c.orient == "v" or mode == "pct" then x.text:SetText(pct and (math.floor(pct + .5) .. " %") or "")
     else
         local s = label .. (pct and (" · " .. string.format("%.1f %%", pct)) or "")
@@ -2037,7 +2054,18 @@ end
 -- La page « XP » de l'onglet Cadres (4.10.0).
 function U.BuildXPSettings(s, G)
     local Pill, Font2, Section, Stepper = G.Pill, G.Font, G.Section, G.Stepper
-    local function Set(k, v) U.XC()[k] = v Changed() end
+    local function Set(k, v)
+        local c = U.XC()
+        if k == "choix" then
+            -- La nôtre / celle du jeu / aucune (les deux cachées).
+            c.on = v == "notre"
+            c.aucune = v == "aucune" or nil
+            if v ~= "notre" and U.xp then U.xp:Hide() end
+        else
+            c[k] = v
+        end
+        Changed()
+    end
     local function Row(label, y, list, key)
         local fs = Font2(s, "GameFontNormalSmall", label)
         fs:SetPoint("TOPLEFT", 0, y - 10)
@@ -2051,9 +2079,9 @@ function U.BuildXPSettings(s, G)
         return out
     end
     Section(s, "Barre d'expérience", 0, -40, 600)
-    s.on = Row("Barre", -64, {{true, "La nôtre"}, {false, "Celle du jeu"}}, "on")
+    s.on = Row("Barre", -64, {{"notre", "La nôtre"}, {"jeu", "Celle du jeu"}, {"aucune", "Aucune"}}, "choix")
     s.orient = Row("Sens", -106, {{"h", "En long"}, {"v", "En hauteur"}}, "orient")
-    s.style = Row("Style", -148, {{"stylee", "Stylée"}, {"simple", "Simple"}}, "style")
+    s.style = Row("Style", -148, {{"stylee", "Stylée"}, {"simple", "Simple"}, {"texte", "% seul"}}, "style")
     s.text = Row("Texte", -190, {{"both", "Tout"}, {"pct", "%"}, {"none", "Rien"}}, "text")
     local function Num(k, d, low, high, def)
         local c = U.XC()
@@ -2082,7 +2110,8 @@ end
 function U.RefreshXPSettings(s)
     if not s or not s.on then return end
     local c = U.XC()
-    for _, b in ipairs(s.on) do b:Paint(b.value == (c.on and true or false)) end
+    local choix = c.on and "notre" or (c.aucune and "aucune" or "jeu")
+    for _, b in ipairs(s.on) do b:Paint(b.value == choix) end
     for _, b in ipairs(s.orient) do b:Paint(b.value == c.orient) end
     for _, b in ipairs(s.style) do b:Paint(b.value == c.style) end
     for _, b in ipairs(s.text) do b:Paint(b.value == c.text) end
