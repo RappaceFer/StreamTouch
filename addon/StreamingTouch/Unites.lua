@@ -364,7 +364,27 @@ end
 -- Les cadres du jeu : rangés dans un cadre caché (ils reviennent en rechargeant l'interface).
 U.hidden = CreateFrame("Frame")
 U.hidden:Hide()
+-- 4.8.2 : les améliorations et affaiblissements du jeu (en haut à droite) : cachés à la demande.
+U.BLIZZ_AURAS = {"BuffFrame", "DebuffFrame", "TemporaryEnchantFrame"}
+function U.BlizzAuras()
+    if InCombatLockdown() then addon.AfterCombat("unitesAuras", U.BlizzAuras) return end
+    local hide = U.On() and U.Config().blizzAurasOff == true
+    for _, name in ipairs(U.BLIZZ_AURAS) do
+        local f = _G[name]
+        if f then
+            if hide then
+                if not f.stAuraParent then f.stAuraParent = f:GetParent() or UIParent end
+                pcall(f.SetParent, f, U.hidden)
+            elseif f.stAuraParent then
+                pcall(f.SetParent, f, f.stAuraParent)
+                f.stAuraParent = nil
+                pcall(f.Show, f)
+            end
+        end
+    end
+end
 function U.HideBlizzard()
+    pcall(U.BlizzAuras)
     if U.CastWhere({key = "player"}) ~= "non" and U.Config().blizzCast ~= true then
         for _, name in ipairs({"PlayerCastingBarFrame", "CastingBarFrame"}) do
             local f = _G[name]
@@ -729,7 +749,8 @@ function U.Auras(f)
     local castWhere = U.CastWhere and U.CastWhere(f) or "non"
     if castWhere == "dessus" then top = top + U.CastHeight(f) + 8 end
     local below
-    for _, which in ipairs({"debuffs", "buffs"}) do
+    -- 4.8.2 : les améliorations collées au cadre, les affaiblissements au-delà (dessus comme dessous).
+    for _, which in ipairs({"buffs", "debuffs"}) do
         local where = Where(f, which)
         local c = f["c_" .. which]
         if where == "non" then
@@ -1315,16 +1336,24 @@ function U.BuildSettings(page, G)
         Changed()
     end)
     Section(s, "Place", 0, -442, 600)
-    s.move = Pill(s, 240, 38, "Déplacer les cadres", function()
+    s.move = Pill(s, 200, 38, "Déplacer les cadres", function()
         if G.panel then G.panel:Hide() end
         U.StartMove(function() if not InCombatLockdown() and G.Open then G.Open(page.tabIndex) end end)
     end, "Interface\\Icons\\Ability_Rogue_Sprint")
     s.move:SetPoint("TOPLEFT", 0, -466)
-    s.back = Pill(s, 200, 38, "Remettre à sa place", function()
+    s.back = Pill(s, 170, 38, "Remettre à sa place", function()
         UC(U.sel).pos = nil
         Changed()
     end)
-    s.back:SetPoint("LEFT", s.move, "RIGHT", 8, 0)
+    s.back:SetPoint("LEFT", s.move, "RIGHT", 6, 0)
+    -- 4.8.2 : les effets du jeu (en haut à droite), cachés ou affichés.
+    s.blizzAuras = Pill(s, 224, 38, "", function()
+        local c = U.Config()
+        c.blizzAurasOff = not c.blizzAurasOff or nil
+        pcall(U.BlizzAuras)
+        Changed()
+    end)
+    s.blizzAuras:SetPoint("LEFT", s.back, "RIGHT", 6, 0)
     -- Le menu fermé : les cadres de test redeviennent normaux.
     if G.panel and not G.panel.stUniteHook then
         G.panel.stUniteHook = true
@@ -1370,6 +1399,11 @@ function U.RefreshSettings(page)
     s.mine:SetShown(U.sel == "target")
     s.mine.text:SetText(cfg.mine == false and "Tous les affaiblissements" or "Seulement les miens")
     s.mine:Paint(cfg.mine ~= false)
+    if s.blizzAuras then
+        local off = U.Config().blizzAurasOff == true
+        s.blizzAuras.text:SetText(off and "Effets du jeu : cachés" or "Effets du jeu : affichés")
+        s.blizzAuras:Paint(off)
+    end
     s.auraSize:SetText(tostring(tonumber(cfg.auraSize) or ((U.sel == "player" or U.sel == "target") and 26 or 20)))
     -- Cet onglet est ouvert : aperçu.
     pcall(U.Test, page:IsVisible())
