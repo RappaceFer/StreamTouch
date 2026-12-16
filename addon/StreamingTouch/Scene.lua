@@ -1078,10 +1078,12 @@ Sc.MOVE_NAMES = {"CharacterFrame", "SpellBookFrame", "PlayerTalentFrame", "Talen
     "CommunitiesFrame", "MailFrame", "OpenMailFrame", "TradeFrame", "BankFrame", "LootFrame", "TaxiFrame",
     "ClassTrainerFrame", "TradeSkillFrame", "CraftFrame", "AuctionFrame", "AuctionHouseFrame", "PVPFrame",
     "PVPUIFrame", "BattlefieldFrame", "LFGParentFrame", "PVEFrame", "DressUpFrame", "ItemTextFrame",
-    "TabardFrame", "GuildRegistrarFrame", "PetitionFrame", "PetStableFrame", "WorldMapFrame", "InspectFrame",
+    "TabardFrame", "GuildRegistrarFrame", "PetitionFrame", "PetStableFrame", "InspectFrame",
     "KeyBindingFrame", "MacroFrame", "AchievementFrame", "CollectionsJournal", "EncounterJournal",
     "ContainerFrameCombinedBags", "SettingsPanel", "GameMenuFrame", "HelpFrame", "ChannelFrame",
     "WhoFrame", "RaidParentFrame", "ItemSocketingFrame", "ReforgingFrame", "TimeManagerFrame"}
+-- 4.8.5 : la carte du monde n'est plus rendue déplaçable : la toucher « contaminait » la carte, qui se
+-- faisait ensuite bloquer par le jeu en posant ses repères de quête (SetPassThroughButtons).
 local function MoveDB()
     local db = StreamingTouchDB
     if type(db) ~= "table" then return nil end
