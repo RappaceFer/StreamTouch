@@ -1272,6 +1272,105 @@ function U.Test(on)
     end
 end
 
+-- ===== 4.9.4 : grille et aimant (comme Bartender4) ===============================================
+-- Grille : des lignes tous les N points, le milieu de l'écran en rouge. Aimant : un cadre qu'on
+-- déplace se colle aux bords et au milieu des autres cadres, au milieu de l'écran, puis à la grille.
+function U.GridSize() return tonumber(U.Config().grilleTaille) or 32 end
+function U.ShowGrid(show)
+    local g = U.grid
+    if not show then if g then g:Hide() end return end
+    if not g then
+        g = CreateFrame("Frame", nil, UIParent)
+        g:SetAllPoints(UIParent)
+        g:SetFrameStrata("FULLSCREEN")
+        g:EnableMouse(false)
+        g.lines = {}
+        U.grid = g
+    end
+    for _, l in ipairs(g.lines) do l:Hide() end
+    local W, H, step = UIParent:GetWidth(), UIParent:GetHeight(), U.GridSize()
+    local n = 0
+    local function Line(vertical, pos, center)
+        n = n + 1
+        local l = g.lines[n]
+        if not l then l = g:CreateTexture(nil, "BACKGROUND") g.lines[n] = l end
+        l:ClearAllPoints()
+        if center then l:SetColorTexture(1, .2, .15, .7) else l:SetColorTexture(1, 1, 1, .12) end
+        if vertical then
+            l:SetPoint("TOPLEFT", g, "TOPLEFT", pos, 0)
+            l:SetPoint("BOTTOMLEFT", g, "BOTTOMLEFT", pos, 0)
+            l:SetWidth(center and 2 or 1)
+        else
+            l:SetPoint("BOTTOMLEFT", g, "BOTTOMLEFT", 0, pos)
+            l:SetPoint("BOTTOMRIGHT", g, "BOTTOMRIGHT", 0, pos)
+            l:SetHeight(center and 2 or 1)
+        end
+        l:Show()
+    end
+    -- Les lignes partent du milieu de l'écran, pour que le milieu tombe toujours sur une ligne.
+    local cx, cy = W / 2, H / 2
+    for x = cx % step, W, step do Line(true, x, math.abs(x - cx) < 1) end
+    for y = cy % step, H, step do Line(false, y, math.abs(y - cy) < 1) end
+    g:SetShown(U.Config().grille ~= false)
+end
+-- Les bords d'un cadre, en points de l'écran (UIParent).
+local function Rect(f)
+    local k = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local l, b, w, h = f:GetRect()
+    if not l then return nil end
+    return l * k, b * k, w * k, h * k
+end
+function U.Snap(f, x, y)
+    local c = U.Config()
+    local _, _, w, h = Rect(f)
+    if not w then return x, y end
+    local hw, hh = w / 2, h / 2
+    local TH = 10 -- distance d'attraction
+    local bestX, bestY, dx, dy = nil, nil, TH + 1, TH + 1
+    local function TryX(target, offset) -- offset : centre -> bord qui s'aligne
+        local d = math.abs((x + offset) - target)
+        if d < dx then dx, bestX = d, target - offset end
+    end
+    local function TryY(target, offset)
+        local d = math.abs((y + offset) - target)
+        if d < dy then dy, bestY = d, target - offset end
+    end
+    if c.aimant ~= false then
+        local W, H = UIParent:GetWidth(), UIParent:GetHeight()
+        TryX(W / 2, 0) TryY(H / 2, 0)
+        for _, g in ipairs(U.frames) do
+            if g ~= f and (g:IsShown() or (g.mover and g.mover:IsShown())) then
+                local gl, gb, gw, gh = Rect(g)
+                if gl then
+                    local gr, gt, gcx, gcy = gl + gw, gb + gh, gl + gw / 2, gb + gh / 2
+                    -- Alignés : bord gauche, bord droit, milieu.
+                    TryX(gl, -hw) TryX(gr, hw) TryX(gcx, 0)
+                    TryY(gb, -hh) TryY(gt, hh) TryY(gcy, 0)
+                    -- Collés : côte à côte ou l'un sur l'autre (2 points d'écart).
+                    TryX(gr + 2, -hw) TryX(gl - 2, hw)
+                    TryY(gt + 2, -hh) TryY(gb - 2, hh)
+                end
+            end
+        end
+    end
+    -- Sinon la grille (bord gauche et bas sur une ligne).
+    if c.grille ~= false then
+        local step, W, H = U.GridSize(), UIParent:GetWidth(), UIParent:GetHeight()
+        local ox, oy = (W / 2) % step, (H / 2) % step
+        if not bestX then
+            local left = x - hw
+            local snapped = math.floor((left - ox) / step + .5) * step + ox
+            if math.abs(snapped - left) <= step / 2 then bestX = snapped + hw end
+        end
+        if not bestY then
+            local bottom = y - hh
+            local snapped = math.floor((bottom - oy) / step + .5) * step + oy
+            if math.abs(snapped - bottom) <= step / 2 then bestY = snapped + hh end
+        end
+    end
+    return bestX or x, bestY or y
+end
+
 -- ===== Déplacer au doigt =========================================================================
 function U.StartMove(done)
     if InCombatLockdown() then addon.CombatHint() return end
@@ -1303,8 +1402,10 @@ function U.StartMove(done)
                 local s = UIParent:GetEffectiveScale()
                 local x, y = GetCursorPosition()
                 local W, H = UIParent:GetWidth(), UIParent:GetHeight()
-                UC(f.key).pos = {x = math.max(0, math.min(W, g[3] + x / s - g[1])),
-                    y = math.max(0, math.min(H, g[4] + y / s - g[2]))}
+                local nx = math.max(0, math.min(W, g[3] + x / s - g[1]))
+                local ny = math.max(0, math.min(H, g[4] + y / s - g[2]))
+                nx, ny = U.Snap(f, nx, ny)
+                UC(f.key).pos = {x = nx, y = ny}
                 U.Place(f)
             end)
             f.mover = o
@@ -1327,11 +1428,47 @@ function U.StartMove(done)
     end
     U.moveDone = done
     fin:Show()
+    -- 4.9.4 : grille, aimant et taille de la grille, à côté de « Terminé ».
+    if not U.moveOpts then
+        local function Refresh()
+            local c = U.Config()
+            U.moveOpts.grid.text:SetText(c.grille == false and "Grille : non" or "Grille : oui")
+            U.moveOpts.grid:Paint(c.grille ~= false)
+            U.moveOpts.mag.text:SetText(c.aimant == false and "Aimant : non" or "Aimant : oui")
+            U.moveOpts.mag:Paint(c.aimant ~= false)
+            U.moveOpts.size.text:SetText("Cases : " .. U.GridSize())
+            U.ShowGrid(true)
+        end
+        local o = {}
+        o.grid = addon.UI.Button(UIParent, 150, 44, "", function()
+            local c = U.Config() c.grille = c.grille == false and nil or false Refresh()
+        end)
+        o.mag = addon.UI.Button(UIParent, 150, 44, "", function()
+            local c = U.Config() c.aimant = c.aimant == false and nil or false Refresh()
+        end)
+        o.size = addon.UI.Button(UIParent, 130, 44, "", function()
+            local c, nxt = U.Config(), 32
+            local cur = U.GridSize()
+            if cur == 16 then nxt = 32 elseif cur == 32 then nxt = 64 else nxt = 16 end
+            c.grilleTaille = nxt
+            Refresh()
+        end)
+        for _, b in pairs(o) do b:SetFrameStrata("TOOLTIP") end
+        o.grid:SetPoint("RIGHT", fin, "LEFT", -8, 0)
+        o.mag:SetPoint("LEFT", fin, "RIGHT", 8, 0)
+        o.size:SetPoint("LEFT", o.mag, "RIGHT", 8, 0)
+        o.Refresh = Refresh
+        U.moveOpts = o
+    end
+    for k, b in pairs(U.moveOpts) do if type(b) == "table" then b:Show() end end
+    U.moveOpts.Refresh()
 end
 function U.EndMove()
     U.moving = nil
     for _, f in ipairs(U.frames) do if f.mover then f.mover:Hide() end end
     if U.finish then U.finish:Hide() end
+    U.ShowGrid(false)
+    if U.moveOpts then for _, b in pairs(U.moveOpts) do if type(b) == "table" then b:Hide() end end end
     local done = U.moveDone
     U.moveDone = nil
     if done then pcall(done) end
