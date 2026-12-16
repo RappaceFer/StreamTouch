@@ -3167,7 +3167,12 @@ R.PET_TOKENS = {["/petattack"] = "PET_ACTION_ATTACK", ["/petfollow"] = "PET_ACTI
     ["/petpassive"] = "PET_MODE_PASSIVE", ["/petassist"] = "PET_MODE_ASSIST"}
 function R.ActiveSet()
     local names, ids = {}, {}
-    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+    -- 4.7.1 : en combat, le jeu interdit de lire les effets (erreur répétée des milliers de fois) :
+    -- on garde ceux vus juste avant le combat.
+    if InCombatLockdown() then
+        for k in pairs(R.auraNames or {}) do names[k] = true end
+        for k in pairs(R.auraIds or {}) do ids[k] = true end
+    elseif C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
         pcall(function()
             for i = 1, 60 do
                 local data = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
@@ -3177,6 +3182,9 @@ function R.ActiveSet()
                 if not Secret(id) and id then ids[id] = true end
             end
         end)
+        R.auraNames, R.auraIds = {}, {}
+        for k in pairs(names) do R.auraNames[k] = true end
+        for k in pairs(ids) do R.auraIds[k] = true end
     elseif UnitBuff then
         pcall(function()
             for i = 1, 40 do

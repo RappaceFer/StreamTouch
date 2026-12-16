@@ -40,6 +40,13 @@ function Sc.Config()
         db.scene.guide = false
         Sc.guideReset = true
     end
+    -- 4.7.1 : le guide RestedXP et le suivi des quêtes restent affichés en combat. Cachés, ils ne
+    -- comptaient plus les monstres et objets de quête pendant le combat.
+    if not db.scene.v471 then
+        db.scene.v471 = true
+        db.scene.guide = false
+        db.scene.quests = false
+    end
     if not db.scene.v301 then
         db.scene.v301 = true
         db.scene.bags = false
