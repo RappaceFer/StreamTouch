@@ -20,7 +20,7 @@ M.KEYS = {
     {"spellRing", "pos"}, {"spellRing", "scale"}, {"spellRing", "stickR"}, {"spellRing", "gap"},
     {"spellRing", "arrowPos"}, {"spellRing", "arcFrom"}, {"spellRing", "arcTo"}, {"spellRing", "rows"}, {"spellRing", "arcRot"}, {"barre", "rows"},
     {"barre", "pos"}, {"barre", "scale"}, {"barre", "shape"}, {"barre", "dir"},
-    {"carte", "pos"}, {"carte", "size"}, {"unites", "units"},
+    {"carte", "pos"}, {"carte", "size"}, {"unites", "units"}, {"unites", "xp"},
     {nil, "sacPos"}, {nil, "banquePos"}, {nil, "sacBanquePos"}, {nil, "sacTaille"},
     {nil, "chatPos"}, {nil, "chatWidth"}, {nil, "chatRows"}, {nil, "bigPos"}, {nil, "bigWidth"}, {nil, "bigRows"},
 }

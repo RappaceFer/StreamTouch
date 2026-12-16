@@ -1320,6 +1320,15 @@ local function Rect(f)
     if not l then return nil end
     return l * k, b * k, w * k, h * k
 end
+-- 4.10.0 : ce qui se déplace avec la grille : les cadres, et la barre d'expérience.
+function U.Movables()
+    local list = {}
+    for _, f in ipairs(U.frames) do list[#list + 1] = f end
+    if U.xp and U.xp:IsShown() then list[#list + 1] = U.xp end
+    return list
+end
+local function PosCfg(f) return f.key == "xp" and U.XC() or UC(f.key) end
+local function PlaceAny(f) if f.key == "xp" then U.XPPlace() else U.Place(f) end end
 function U.Snap(f, x, y)
     local c = U.Config()
     local _, _, w, h = Rect(f)
@@ -1338,7 +1347,7 @@ function U.Snap(f, x, y)
     if c.aimant ~= false then
         local W, H = UIParent:GetWidth(), UIParent:GetHeight()
         TryX(W / 2, 0) TryY(H / 2, 0)
-        for _, g in ipairs(U.frames) do
+        for _, g in ipairs(U.Movables()) do
             if g ~= f and (g:IsShown() or (g.mover and g.mover:IsShown())) then
                 local gl, gb, gw, gh = Rect(g)
                 if gl then
@@ -1375,7 +1384,7 @@ end
 function U.StartMove(done)
     if InCombatLockdown() then addon.CombatHint() return end
     U.moving = true
-    for _, f in ipairs(U.frames) do
+    for _, f in ipairs(U.Movables()) do
         local o = f.mover
         if not o then
             o = CreateFrame("Frame", nil, UIParent)
@@ -1405,8 +1414,8 @@ function U.StartMove(done)
                 local nx = math.max(0, math.min(W, g[3] + x / s - g[1]))
                 local ny = math.max(0, math.min(H, g[4] + y / s - g[2]))
                 nx, ny = U.Snap(f, nx, ny)
-                UC(f.key).pos = {x = nx, y = ny}
-                U.Place(f)
+                PosCfg(f).pos = {x = nx, y = ny}
+                PlaceAny(f)
             end)
             f.mover = o
         end
@@ -1416,7 +1425,7 @@ function U.StartMove(done)
         local k = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
         o:SetSize(math.max(60, f:GetWidth() * k), math.max(44, f:GetHeight() * k))
         o:SetFrameLevel(9000)
-        o:SetShown(not UC(f.key).off)
+        o:SetShown(not PosCfg(f).off)
     end
     -- Un bouton « Terminé » au milieu de l'écran.
     local fin = U.finish
@@ -1466,6 +1475,7 @@ end
 function U.EndMove()
     U.moving = nil
     for _, f in ipairs(U.frames) do if f.mover then f.mover:Hide() end end
+    if U.xp and U.xp.mover then U.xp.mover:Hide() end
     if U.finish then U.finish:Hide() end
     U.ShowGrid(false)
     if U.moveOpts then for _, b in pairs(U.moveOpts) do if type(b) == "table" then b:Hide() end end end
@@ -1474,11 +1484,211 @@ function U.EndMove()
     if done then pcall(done) end
 end
 
+-- ===== 4.10.0 : barre d'expérience à nous =======================================================
+-- En long ou en hauteur, stylée (20 cases, comme celle du jeu) ou simple (fine et unie), avec le
+-- repos en bleu clair derrière. Au niveau maximum : la réputation suivie. Elle prend le style des
+-- cadres (doré, pixel, transparent) et se déplace avec la grille et l'aimant.
+U.XPDEF = {on = true, orient = "h", len = .5, thick = 14, style = "stylee", text = "both", blizz = false}
+function U.XC()
+    local c = U.Config()
+    if type(c.xp) ~= "table" then c.xp = {} end
+    for k, v in pairs(U.XPDEF) do if c.xp[k] == nil then c.xp[k] = v end end
+    return c.xp
+end
+U.BLIZZ_XP = {"MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer", "StatusTrackingBarManager",
+    "MainMenuExpBar", "ReputationWatchBar", "MainMenuBarMaxLevelBar"}
+function U.XPBlizz()
+    if InCombatLockdown() then addon.AfterCombat("unitesXP", U.XPBlizz) return end
+    local x = U.XC()
+    local hide = x.on and not x.blizz
+    for _, name in ipairs(U.BLIZZ_XP) do
+        local f = _G[name]
+        if f then
+            if hide then
+                if not f.stXPParent then f.stXPParent = f:GetParent() or UIParent end
+                pcall(f.SetParent, f, U.hidden)
+            elseif f.stXPParent then
+                pcall(f.SetParent, f, f.stXPParent)
+                f.stXPParent = nil
+            end
+        end
+    end
+end
+function U.XPBuild()
+    if U.xp then return U.xp end
+    local x = CreateFrame("Frame", "StreamingTouchXP", UIParent)
+    x.key, x.def = "xp", {label = "Expérience"}
+    x:SetFrameStrata("LOW")
+    x.back = x:CreateTexture(nil, "BACKGROUND", nil, -2)
+    x.back:SetTexture(WHITE)
+    x.back:SetAllPoints()
+    x.edge = CreateFrame("Frame", nil, x, "BackdropTemplate")
+    x.edge:SetFrameLevel(x:GetFrameLevel() + 3)
+    x.rest = CreateFrame("StatusBar", nil, x)
+    x.bar = CreateFrame("StatusBar", nil, x)
+    x.bar:SetFrameLevel(x.rest:GetFrameLevel() + 1)
+    x.ticks = {}
+    local over = CreateFrame("Frame", nil, x)
+    over:SetAllPoints()
+    over:SetFrameLevel(x:GetFrameLevel() + 5)
+    x.over = over
+    for i = 1, 19 do
+        local t = over:CreateTexture(nil, "OVERLAY")
+        t:SetColorTexture(0, 0, 0, .75)
+        x.ticks[i] = t
+    end
+    x.text = Font(over, 11)
+    -- Toucher la barre : le détail (niveau, restant, repos).
+    x:EnableMouse(true)
+    x:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(self.tip1 or "", 1, .82, 0)
+        if self.tip2 then GameTooltip:AddLine(self.tip2, 1, 1, 1) end
+        if self.tip3 then GameTooltip:AddLine(self.tip3, .4, .7, 1) end
+        GameTooltip:Show()
+    end)
+    x:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    for _, ev in ipairs({"PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "UPDATE_EXHAUSTION", "PLAYER_UPDATE_RESTING",
+        "PLAYER_ENTERING_WORLD", "UPDATE_FACTION"}) do pcall(x.RegisterEvent, x, ev) end
+    x:SetScript("OnEvent", function() pcall(U.XPUpdate) end)
+    U.xp = x
+    return x
+end
+function U.XPPlace()
+    local x = U.xp
+    if not x or InCombatLockdown() then return end
+    local pos = U.XC().pos
+    x:ClearAllPoints()
+    if pos and pos.x then
+        x:SetPoint("CENTER", UIParent, "BOTTOMLEFT", pos.x, pos.y)
+    else
+        x:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 4)
+    end
+end
+function U.XPStyle()
+    local c = U.XC()
+    if not c.on then
+        if U.xp then U.xp:Hide() end
+        pcall(U.XPBlizz)
+        return
+    end
+    if InCombatLockdown() then addon.AfterCombat("unitesXP2", U.XPStyle) return end
+    local x = U.XPBuild()
+    local vert = c.orient == "v"
+    local W, H = UIParent:GetWidth(), UIParent:GetHeight()
+    local len = math.max(.1, math.min(1, tonumber(c.len) or .5))
+    local thick = math.max(4, math.min(40, tonumber(c.thick) or 14))
+    if vert then x:SetSize(thick, H * len) else x:SetSize(W * len, thick) end
+    local fond = U.Fond()
+    local gold, clear = fond == "dore", fond == "transparent"
+    local op = clear and U.Opacite() or 1
+    x.back:SetVertexColor(.03, .035, .05, clear and op * .3 or .85)
+    x.edge:SetBackdrop({edgeFile = gold and "Interface\\Tooltips\\UI-Tooltip-Border" or WHITE,
+        edgeSize = gold and 12 or 1})
+    x.edge:ClearAllPoints()
+    local e = gold and 4 or 1
+    x.edge:SetPoint("TOPLEFT", -e, e)
+    x.edge:SetPoint("BOTTOMRIGHT", e, -e)
+    if gold then x.edge:SetBackdropBorderColor(.85, .7, .4, .9) else x.edge:SetBackdropBorderColor(0, 0, 0, 1) end
+    x.edge:SetAlpha(clear and math.min(1, op + .3) or 1)
+    local tex = Texture()
+    for _, b in ipairs({x.rest, x.bar}) do
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", 1, -1)
+        b:SetPoint("BOTTOMRIGHT", -1, 1)
+        b:SetStatusBarTexture(tex)
+        b:SetOrientation(vert and "VERTICAL" or "HORIZONTAL")
+        b:SetAlpha(clear and math.min(1, op + .2) or 1)
+    end
+    -- Stylée : 20 cases. Simple : sans cases.
+    local cases = c.style == "stylee"
+    for i, t in ipairs(x.ticks) do
+        t:ClearAllPoints()
+        if vert then
+            t:SetSize(thick, 1)
+            t:SetPoint("BOTTOM", x, "BOTTOM", 0, (H * len) * i / 20)
+        else
+            t:SetSize(1, thick)
+            t:SetPoint("LEFT", x, "LEFT", (W * len) * i / 20, 0)
+        end
+        t:SetShown(cases)
+    end
+    x.text:ClearAllPoints()
+    if vert then x.text:SetPoint("BOTTOM", x, "TOP", 0, 3) else x.text:SetPoint("CENTER", x, "CENTER", 0, 0) end
+    x.text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", math.max(9, math.min(14, vert and 11 or thick - 2)), "OUTLINE")
+    x:Show()
+    U.XPPlace()
+    pcall(U.XPBlizz)
+    pcall(U.XPUpdate)
+end
+local function Big(n) local ok, s = pcall(AbbreviateLargeNumbers or tostring, n) return ok and s or tostring(n) end
+function U.XPUpdate()
+    local x = U.xp
+    if not x or not x:IsShown() then return end
+    local c = U.XC()
+    local cur, max = UnitXP("player") or 0, UnitXPMax("player") or 0
+    local level = UnitLevel("player") or 0
+    local maxed = max <= 0 or (IsPlayerAtEffectiveMaxLevel and IsPlayerAtEffectiveMaxLevel())
+    local label, pct
+    if maxed then
+        -- Niveau maximum : la réputation suivie.
+        local name, standing, low, high, value
+        if C_Reputation and C_Reputation.GetWatchedFactionData then
+            local ok, d = pcall(C_Reputation.GetWatchedFactionData)
+            if ok and d then name, standing, low, high, value = d.name, d.reaction, d.currentReactionThreshold, d.nextReactionThreshold, d.currentStanding end
+        end
+        if not name and GetWatchedFactionInfo then name, standing, low, high, value = GetWatchedFactionInfo() end
+        if name and high and low and high > low then
+            local col = FACTION_BAR_COLORS and FACTION_BAR_COLORS[standing or 4]
+            x.bar:SetMinMaxValues(0, high - low)
+            x.bar:SetValue(value - low)
+            x.bar:SetStatusBarColor(col and col.r or .2, col and col.g or .7, col and col.b or .3)
+            pct = (value - low) / (high - low) * 100
+            label = name
+            x.tip1, x.tip2 = name, Big(value - low) .. " / " .. Big(high - low)
+        else
+            x.bar:SetMinMaxValues(0, 1) x.bar:SetValue(1) x.bar:SetStatusBarColor(.58, 0, .55)
+            label, pct = "Niveau " .. level, nil
+            x.tip1, x.tip2 = "Niveau maximum", nil
+        end
+        x.rest:Hide()
+        x.tip3 = nil
+    else
+        local rested = GetXPExhaustion and GetXPExhaustion() or 0
+        x.bar:SetMinMaxValues(0, max)
+        x.bar:SetValue(cur)
+        x.rest:SetMinMaxValues(0, max)
+        x.rest:SetValue(math.min(max, cur + (rested or 0)))
+        x.rest:SetStatusBarColor(.25, .55, 1, .45)
+        x.rest:SetShown((rested or 0) > 0)
+        if (rested or 0) > 0 then x.bar:SetStatusBarColor(0, .39, .88) else x.bar:SetStatusBarColor(.58, 0, .55) end
+        pct = cur / max * 100
+        label = "Niv " .. level
+        x.tip1 = "Niveau " .. level .. " : " .. string.format("%.1f %%", pct)
+        x.tip2 = Big(cur) .. " / " .. Big(max) .. " (reste " .. Big(max - cur) .. ")"
+        x.tip3 = (rested or 0) > 0 and ("Reposé : " .. Big(rested) .. " (" .. math.floor(rested / max * 100 + .5) .. " %)") or nil
+    end
+    local mode = c.text
+    if mode == "none" then x.text:SetText("")
+    elseif c.orient == "v" or mode == "pct" then x.text:SetText(pct and (math.floor(pct + .5) .. " %") or "")
+    else
+        local s = label .. (pct and (" · " .. string.format("%.1f %%", pct)) or "")
+        if x.tip3 then s = s .. " · repos " .. (x.tip3:match("%((%d+ %%)%)") or "") end
+        x.text:SetText(s)
+    end
+end
+do
+    local e = CreateFrame("Frame")
+    e:RegisterEvent("PLAYER_LOGIN")
+    e:SetScript("OnEvent", function() C_Timer.After(1, function() pcall(U.XPStyle) end) end)
+end
+
 -- ===== Onglet « Cadres » des réglages ============================================================
 U.sel = "player"
 local function Again() if addon.settings and addon.settings.Refresh then addon.settings.Refresh() end end
 local function Changed()
     if U.On() then pcall(U.ApplyAll) end
+    pcall(U.XPStyle)
     Again()
 end
 local function Step(field, delta, low, high)
@@ -1498,13 +1708,21 @@ function U.BuildSettings(page, G)
     page.castPage:SetAllPoints(page)
     page.castPage:Hide()
     -- 4.9.3 : les deux sous-onglets rentrent dans la fenêtre (ils dépassaient à droite).
-    page.tabMain = Pill(page, 120, 28, "Cadres", function() page.sub = nil Again() end)
-    page.tabMain:SetPoint("TOPLEFT", 330, 4)
+    page.tabMain = Pill(page, 100, 28, "Cadres", function() page.sub = nil Again() end)
+    page.tabMain:SetPoint("TOPLEFT", 290, 4)
     page.tabMain:SetFrameLevel(page:GetFrameLevel() + 10)
-    page.tabCast = Pill(page, 130, 28, "Incantation", function() page.sub = "cast" Again() end)
+    page.tabCast = Pill(page, 120, 28, "Incantation", function() page.sub = "cast" Again() end)
     page.tabCast:SetPoint("LEFT", page.tabMain, "RIGHT", 6, 0)
     page.tabCast:SetFrameLevel(page:GetFrameLevel() + 10)
+    -- 4.10.0 : troisième page : la barre d'expérience.
+    page.tabXP = Pill(page, 70, 28, "XP", function() page.sub = "xp" Again() end)
+    page.tabXP:SetPoint("LEFT", page.tabCast, "RIGHT", 6, 0)
+    page.tabXP:SetFrameLevel(page:GetFrameLevel() + 10)
+    page.xpPage = CreateFrame("Frame", nil, page)
+    page.xpPage:SetAllPoints(page)
+    page.xpPage:Hide()
     U.BuildCastSettings(page.castPage, G)
+    U.BuildXPSettings(page.xpPage, G)
     Section(s, "Cadres des personnages", 0, 0, 600)
     s.on = Pill(s, 170, 34, "Nos cadres", function()
         U.Config().on = true
@@ -1670,11 +1888,15 @@ function U.RefreshSettings(page)
     if not page or not page.main then return end
     local s = page.main
     local cast = page.sub == "cast"
-    s:SetShown(not cast)
+    local xp = page.sub == "xp"
+    s:SetShown(not cast and not xp)
     page.castPage:SetShown(cast)
-    page.tabMain:Paint(not cast)
+    page.xpPage:SetShown(xp)
+    page.tabMain:Paint(not cast and not xp)
     page.tabCast:Paint(cast)
+    page.tabXP:Paint(xp)
     U.RefreshCastSettings(page.castPage)
+    U.RefreshXPSettings(page.xpPage)
     local c = U.Config()
     s.on:Paint(c.on and true or false)
     s.off:Paint(not c.on)
@@ -1810,6 +2032,62 @@ function U.RefreshCastSettings(s)
     local c = U.Config()
     s.blizz.text:SetText(c.blizzCast and "Celle du jeu : affichée" or "Celle du jeu : cachée")
     s.blizz:Paint(not c.blizzCast)
+end
+
+-- La page « XP » de l'onglet Cadres (4.10.0).
+function U.BuildXPSettings(s, G)
+    local Pill, Font2, Section, Stepper = G.Pill, G.Font, G.Section, G.Stepper
+    local function Set(k, v) U.XC()[k] = v Changed() end
+    local function Row(label, y, list, key)
+        local fs = Font2(s, "GameFontNormalSmall", label)
+        fs:SetPoint("TOPLEFT", 0, y - 10)
+        local out = {}
+        for i, t in ipairs(list) do
+            local b = Pill(s, 130, 34, t[2], function() Set(key, t[1]) end)
+            b:SetPoint("TOPLEFT", 110 + (i - 1) * 136, y)
+            b.value = t[1]
+            out[i] = b
+        end
+        return out
+    end
+    Section(s, "Barre d'expérience", 0, -40, 600)
+    s.on = Row("Barre", -64, {{true, "La nôtre"}, {false, "Celle du jeu"}}, "on")
+    s.orient = Row("Sens", -106, {{"h", "En long"}, {"v", "En hauteur"}}, "orient")
+    s.style = Row("Style", -148, {{"stylee", "Stylée"}, {"simple", "Simple"}}, "style")
+    s.text = Row("Texte", -190, {{"both", "Tout"}, {"pct", "%"}, {"none", "Rien"}}, "text")
+    local function Num(k, d, low, high, def)
+        local c = U.XC()
+        c[k] = math.max(low, math.min(high, math.floor(((tonumber(c[k]) or def) + d) * 100 + .5) / 100))
+        Changed()
+    end
+    s.lenLabel = Font2(s, "GameFontNormalSmall", "Longueur")
+    s.lenLabel:SetPoint("TOPLEFT", 0, -242)
+    s.len = Stepper(s, 110, -232, function() Num("len", -.05, .1, 1, .5) end, function() Num("len", .05, .1, 1, .5) end)
+    s.thickLabel = Font2(s, "GameFontNormalSmall", "Épaisseur")
+    s.thickLabel:SetPoint("TOPLEFT", 330, -242)
+    s.thick = Stepper(s, 420, -232, function() Num("thick", -2, 4, 40, 14) end, function() Num("thick", 2, 4, 40, 14) end)
+    Section(s, "Place", 0, -284, 600)
+    s.move = Pill(s, 220, 38, "Déplacer (avec la grille)", function()
+        if G.panel then G.panel:Hide() end
+        U.StartMove(function() if not InCombatLockdown() and G.Open then G.Open(s:GetParent().tabIndex) end end)
+    end, "Interface\\Icons\\Ability_Rogue_Sprint")
+    s.move:SetPoint("TOPLEFT", 0, -308)
+    s.back = Pill(s, 200, 38, "Remettre en bas", function() U.XC().pos = nil Changed() end)
+    s.back:SetPoint("LEFT", s.move, "RIGHT", 8, 0)
+    s.help = Font2(s, "GameFontDisableSmall", "Elle prend le style des cadres (Doré, Pixel ou Transparent) et la texture choisie. Bleu : reposé ; violet : normal. Au niveau maximum, elle montre la réputation suivie. Touche-la pour le détail.")
+    s.help:SetPoint("TOPLEFT", 0, -362)
+    s.help:SetWidth(600)
+    s.help:SetJustifyH("LEFT")
+end
+function U.RefreshXPSettings(s)
+    if not s or not s.on then return end
+    local c = U.XC()
+    for _, b in ipairs(s.on) do b:Paint(b.value == (c.on and true or false)) end
+    for _, b in ipairs(s.orient) do b:Paint(b.value == c.orient) end
+    for _, b in ipairs(s.style) do b:Paint(b.value == c.style) end
+    for _, b in ipairs(s.text) do b:Paint(b.value == c.text) end
+    s.len:SetText(math.floor((tonumber(c.len) or .5) * 100 + .5) .. " %")
+    s.thick:SetText(tostring(tonumber(c.thick) or 14))
 end
 
 addon.extraTabs = addon.extraTabs or {}
