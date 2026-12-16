@@ -142,8 +142,9 @@ function U.Build(d)
     f.hpText:SetPoint("RIGHT", f.hp, "RIGHT", -6, 0)
     f.ppText = Font(top, 10, "RIGHT")
     f.ppText:SetPoint("RIGHT", f.pp, "RIGHT", -6, 0)
+    -- 4.8.3 : le niveau dans le cadre, devant le nom.
     f.level = Font(top, 12, "LEFT")
-    f.level:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 2, 3)
+    f.level:SetPoint("LEFT", f.hp, "LEFT", 6, 0)
     f.tag = Font(top, 11, "RIGHT")
     f.tag:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -2, 3)
     f.status = Font(top, 13)
@@ -271,7 +272,16 @@ function U.Full(f)
         end
         f.level:SetTextColor(r, g, b)
     end
-    f.level:SetShown(cfg.level ~= false)
+    local showLv = cfg.level ~= false
+    f.level:SetShown(showLv)
+    -- Le nom se met juste après le niveau (ou au bord si le niveau est caché).
+    f.name:ClearAllPoints()
+    if showLv then f.name:SetPoint("LEFT", f.level, "RIGHT", 5, 0)
+    else f.name:SetPoint("LEFT", f.hp, "LEFT", 6, 0) end
+    if f.name.GetFont then
+        local font, size, flags = f.name:GetFont()
+        if font and size then pcall(f.level.SetFont, f.level, font, size, flags) end
+    end
     -- Élite, rare, boss : étiquette et liseré de couleur.
     local kind
     pcall(function() local c = UnitClassification(unit) if not Secret(c) then kind = c end end)
