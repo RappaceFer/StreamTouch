@@ -248,15 +248,21 @@ function U.Fond()
     if c.fond == "dore" or c.fond == "pixel" or c.fond == "transparent" then return c.fond end
     return c.border == "black" and "pixel" or "dore"
 end
+-- 4.9.2 : opacité du style Transparent (de 15 à 70 %, 50 % par défaut).
+function U.Opacite()
+    return math.max(.1, math.min(1, tonumber(U.Config().opacite) or .5))
+end
 function U.PaintHealth(f)
     local r, g, b = HealthColor(f)
     local clear = U.Fond() == "transparent"
+    local op = clear and U.Opacite() or 1
     if U.Config().inverse then
-        f.hp:SetStatusBarColor(.13, .13, .14)
-        f.hp.bg:SetColorTexture(r, g, b, clear and .7 or 1)
+        -- Inversé : la vie restante devient presque invisible en transparent, la vie perdue garde sa couleur.
+        f.hp:SetStatusBarColor(.13, .13, .14, clear and op * .5 or 1)
+        f.hp.bg:SetColorTexture(r, g, b, op)
     else
-        f.hp:SetStatusBarColor(r, g, b)
-        f.hp.bg:SetColorTexture(0, 0, 0, clear and .15 or .55)
+        f.hp:SetStatusBarColor(r, g, b, op)
+        f.hp.bg:SetColorTexture(0, 0, 0, clear and op * .25 or .55)
     end
 end
 function U.Portrait(f)
@@ -382,7 +388,8 @@ function U.Style(f)
     f:SetScale(math.max(.5, math.min(2, tonumber(cfg.scale) or 1)))
     local fond = U.Fond()
     local gold, clear = fond == "dore", fond == "transparent"
-    f.back:SetVertexColor(.03, .035, .05, clear and .2 or .85)
+    local op = clear and U.Opacite() or 1
+    f.back:SetVertexColor(.03, .035, .05, clear and op * .3 or .85)
     f.edge:SetBackdrop({edgeFile = gold and "Interface\\Tooltips\\UI-Tooltip-Border" or WHITE,
         edgeSize = gold and 12 or 1, insets = {left = 0, right = 0, top = 0, bottom = 0}})
     f.edge:ClearAllPoints()
@@ -392,9 +399,11 @@ function U.Style(f)
     f.hp:SetStatusBarTexture(tex)
     f.pp:SetStatusBarTexture(tex)
     -- Transparent : les barres laissent voir le jeu (le texte, lui, reste net).
-    f.hp:SetAlpha(clear and .8 or 1)
-    f.pp:SetAlpha(clear and .8 or 1)
-    f.pp.bg:SetColorTexture(0, 0, 0, clear and .15 or .55)
+    f.hp:SetAlpha(1)
+    f.pp:SetAlpha(clear and math.min(1, op + .15) or 1)
+    f.pp.bg:SetColorTexture(0, 0, 0, clear and op * .25 or .55)
+    -- Le bord aussi s'efface un peu en transparent.
+    f.edge:SetAlpha(clear and math.min(1, op + .3) or 1)
     local power = cfg.power ~= false
     local detach = power and c.detache == true
     local ph = power and math.max(6, math.floor(h * .26)) or 0
@@ -1365,6 +1374,12 @@ function U.BuildSettings(page, G)
     for i, t in ipairs({{"dore", "Doré"}, {"pixel", "Pixel"}, {"transparent", "Transparent"}}) do
         local b = Pill(s, 94, 32, t[2], function()
             local c = U.Config()
+            -- 4.9.2 : Transparent touché de nouveau : opacité suivante (70, 50, 30, 15 %).
+            if t[1] == "transparent" and U.Fond() == "transparent" then
+                local op, nxt = U.Opacite(), .7
+                for _, v in ipairs({.7, .5, .3, .15}) do if v < op - .01 then nxt = v break end end
+                c.opacite = nxt
+            end
             c.fond = t[1]
             c.border = t[1] == "dore" and "gold" or "black"
             Changed()
@@ -1504,7 +1519,12 @@ function U.RefreshSettings(page)
     s.colorClass:Paint(c.color ~= "green")
     s.colorGreen:Paint(c.color == "green")
     local fond = U.Fond()
-    for _, b in ipairs(s.fonds) do b:Paint(b.value == fond) end
+    for _, b in ipairs(s.fonds) do
+        b:Paint(b.value == fond)
+        if b.value == "transparent" then
+            b.text:SetText(fond == "transparent" and ("Transp. " .. math.floor(U.Opacite() * 100 + .5) .. " %") or "Transparent")
+        end
+    end
     for _, b in ipairs(s.extras) do b:Paint(c[b.value] == true) end
     for i, b in ipairs(s.texts) do b:Paint((c.text or "both") == U.TEXTS[i][1]) end
     for i, b in ipairs(s.units) do b:Paint(U.sel == U.UNITS[i].key) end
