@@ -131,6 +131,26 @@ function U.Build(d)
     f.pp = Bar(f)
     f.pp:SetPoint("BOTTOMLEFT", 2, 2)
     f.pp:SetPoint("BOTTOMRIGHT", -2, 2)
+    -- 4.9.0 : styles. Bord de la ressource détachée, repère du bas (ce qui se met sous le cadre),
+    -- portrait à gauche du cadre.
+    f.ppEdge = f.pp:CreateTexture(nil, "BACKGROUND", nil, -8)
+    f.ppEdge:SetColorTexture(0, 0, 0, 1)
+    f.ppEdge:SetPoint("TOPLEFT", -1, 1)
+    f.ppEdge:SetPoint("BOTTOMRIGHT", 1, -1)
+    f.ppEdge:Hide()
+    f.dock = CreateFrame("Frame", nil, f)
+    f.dock:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, 0)
+    f.dock:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", 0, 0)
+    f.dock:SetHeight(1)
+    f.portEdge = f:CreateTexture(nil, "BACKGROUND", nil, -1)
+    f.portEdge:SetColorTexture(0, 0, 0, 1)
+    f.port = f:CreateTexture(nil, "ARTWORK")
+    f.port:SetPoint("TOPRIGHT", f, "TOPLEFT", -4, 0)
+    f.port:SetTexCoord(.15, .85, .15, .85)
+    f.portEdge:SetPoint("TOPLEFT", f.port, "TOPLEFT", -1, 1)
+    f.portEdge:SetPoint("BOTTOMRIGHT", f.port, "BOTTOMRIGHT", 1, -1)
+    f.port:Hide()
+    f.portEdge:Hide()
     -- Textes.
     local top = CreateFrame("Frame", nil, f)
     top:SetAllPoints()
@@ -221,6 +241,39 @@ local function HealthColor(f)
     if tapped then return .5, .5, .5 end
     return ClassColor(f.unit)
 end
+-- 4.9.0 : styles des cadres (combinables). Fond : « dore » (WoW), « pixel » (ElvUI), « transparent ».
+-- En plus : vie inversée, ressource détachée, portrait.
+function U.Fond()
+    local c = U.Config()
+    if c.fond == "dore" or c.fond == "pixel" or c.fond == "transparent" then return c.fond end
+    return c.border == "black" and "pixel" or "dore"
+end
+function U.PaintHealth(f)
+    local r, g, b = HealthColor(f)
+    local clear = U.Fond() == "transparent"
+    if U.Config().inverse then
+        f.hp:SetStatusBarColor(.13, .13, .14)
+        f.hp.bg:SetColorTexture(r, g, b, clear and .7 or 1)
+    else
+        f.hp:SetStatusBarColor(r, g, b)
+        f.hp.bg:SetColorTexture(0, 0, 0, clear and .15 or .55)
+    end
+end
+function U.Portrait(f)
+    if not (U.Config().portrait and f.port:IsShown()) then return end
+    if not pcall(SetPortraitTexture, f.port, f.unit) then f.port:SetColorTexture(.2, .2, .2, 1) end
+end
+do
+    local e = CreateFrame("Frame")
+    pcall(e.RegisterEvent, e, "UNIT_PORTRAIT_UPDATE")
+    pcall(e.RegisterEvent, e, "UNIT_MODEL_CHANGED")
+    e:SetScript("OnEvent", function(_, _, unit)
+        if not U.Config().portrait then return end
+        for _, d in ipairs(U.UNITS) do
+            if d.frame and d.frame.unit == unit then pcall(U.Portrait, d.frame) end
+        end
+    end)
+end
 
 function U.Health(f)
     local unit = f.unit
@@ -258,7 +311,8 @@ function U.Full(f)
     local unit = f.unit
     if not UnitExists(unit) then return end
     local cfg = UC(f.key)
-    f.hp:SetStatusBarColor(HealthColor(f))
+    U.PaintHealth(f)
+    U.Portrait(f)
     f.name:SetShown(cfg.name ~= false)
     pcall(f.name.SetText, f.name, UnitName(unit))
     local lv = UnitLevel(unit)
@@ -291,7 +345,7 @@ function U.Full(f)
     local kind
     pcall(function() local c = UnitClassification(unit) if not Secret(c) then kind = c end end)
     local look = kind and LOOK[kind]
-    local gold = U.Config().border ~= "black"
+    local gold = U.Fond() == "dore"
     if look then
         f.tag:SetText(look[1])
         f.tag:SetTextColor(look[2], look[3], look[4])
@@ -326,8 +380,9 @@ function U.Style(f)
     local h = d.h * (tonumber(cfg.height) or 1)
     f:SetSize(w, h)
     f:SetScale(math.max(.5, math.min(2, tonumber(cfg.scale) or 1)))
-    f.back:SetVertexColor(.03, .035, .05, .85)
-    local gold = c.border ~= "black"
+    local fond = U.Fond()
+    local gold, clear = fond == "dore", fond == "transparent"
+    f.back:SetVertexColor(.03, .035, .05, clear and .2 or .85)
     f.edge:SetBackdrop({edgeFile = gold and "Interface\\Tooltips\\UI-Tooltip-Border" or WHITE,
         edgeSize = gold and 12 or 1, insets = {left = 0, right = 0, top = 0, bottom = 0}})
     f.edge:ClearAllPoints()
@@ -336,13 +391,48 @@ function U.Style(f)
     local tex = Texture()
     f.hp:SetStatusBarTexture(tex)
     f.pp:SetStatusBarTexture(tex)
+    -- Transparent : les barres laissent voir le jeu (le texte, lui, reste net).
+    f.hp:SetAlpha(clear and .8 or 1)
+    f.pp:SetAlpha(clear and .8 or 1)
+    f.pp.bg:SetColorTexture(0, 0, 0, clear and .15 or .55)
     local power = cfg.power ~= false
+    local detach = power and c.detache == true
     local ph = power and math.max(6, math.floor(h * .26)) or 0
-    f.pp:SetHeight(math.max(1, ph))
+    f.pp:ClearAllPoints()
+    f.hp:ClearAllPoints()
+    f.hp:SetPoint("TOPLEFT", 2, -2)
+    f.hp:SetPoint("TOPRIGHT", -2, -2)
+    if detach then
+        -- Ressource détachée : plus fine, sous le cadre, un peu rentrée ; la vie prend tout le cadre.
+        local thin = math.max(5, math.floor(ph * .7))
+        local inset = math.floor(w * .08)
+        f.pp:SetPoint("TOPLEFT", f, "BOTTOMLEFT", inset, -3)
+        f.pp:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", -inset, -3)
+        f.pp:SetHeight(thin)
+        f.hp:SetPoint("BOTTOMLEFT", 2, 2)
+        f.hp:SetPoint("BOTTOMRIGHT", -2, 2)
+        f.dock:SetHeight(thin + 4)
+        f.big = false
+    else
+        f.pp:SetPoint("BOTTOMLEFT", 2, 2)
+        f.pp:SetPoint("BOTTOMRIGHT", -2, 2)
+        f.pp:SetHeight(math.max(1, ph))
+        f.hp:SetPoint("BOTTOMLEFT", 2, power and (ph + 3) or 2)
+        f.hp:SetPoint("BOTTOMRIGHT", -2, power and (ph + 3) or 2)
+        f.dock:SetHeight(1)
+        f.big = power and ph >= 11
+    end
+    f.ppEdge:SetShown(detach)
     f.pp:SetShown(power)
-    f.hp:SetPoint("BOTTOMLEFT", 2, power and (ph + 3) or 2)
-    f.hp:SetPoint("BOTTOMRIGHT", -2, power and (ph + 3) or 2)
-    f.big = power and ph >= 11
+    -- Portrait : carré de la hauteur du cadre, à gauche.
+    local port = c.portrait == true
+    f.port:SetSize(h, h)
+    f.port:ClearAllPoints()
+    f.port:SetPoint("TOPRIGHT", f, "TOPLEFT", gold and -6 or -3, 0)
+    f.port:SetShown(port)
+    f.portEdge:SetShown(port)
+    pcall(U.PaintHealth, f)
+    pcall(U.Portrait, f)
     local fs = math.max(9, math.min(16, math.floor(h * .3)))
     f.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", fs, "OUTLINE")
     f.hpText:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", math.max(9, fs - 1), "OUTLINE")
@@ -560,7 +650,7 @@ local function Row(f, which)
 end
 -- Le bas du cadre, ressources de classe comprises (les effets « dessous » se mettent sous elles).
 local function Bottom(f)
-    local low = f
+    local low = f.dock or f
     if f.key == "player" then
         if U.cp and U.cp:IsShown() then low = U.cp end
         if U.dm and U.dm:IsShown() then low = U.dm end
@@ -1066,7 +1156,7 @@ function U.ClassPower()
         local bw = (w - 4 * gap) / 5
         cp:SetSize(w, 9)
         cp:ClearAllPoints()
-        cp:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -4)
+        cp:SetPoint("TOPLEFT", f.dock or f, "BOTTOMLEFT", 0, -4)
         for i, b in ipairs(cp.list) do
             b:SetStatusBarTexture(tex)
             b:SetStatusBarColor(1, .78, .25)
@@ -1093,7 +1183,7 @@ function U.ClassPower()
         dm:SetSize(w, 6)
         dm:ClearAllPoints()
         if cp:IsShown() then dm:SetPoint("TOPLEFT", cp, "BOTTOMLEFT", 0, -3)
-        else dm:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -4) end
+        else dm:SetPoint("TOPLEFT", f.dock or f, "BOTTOMLEFT", 0, -4) end
         pcall(dm.SetMinMaxValues, dm, 0, UnitPowerMax("player", MANA))
         pcall(dm.SetValue, dm, UnitPower("player", MANA))
         dm:Show()
@@ -1270,10 +1360,30 @@ function U.BuildSettings(page, G)
     s.colorClass:SetPoint("TOPLEFT", 330, -94)
     s.colorGreen = Pill(s, 120, 32, "Couleur : vert", function() U.Config().color = "green" Changed() end)
     s.colorGreen:SetPoint("LEFT", s.colorClass, "RIGHT", 6, 0)
-    s.borderGold = Pill(s, 140, 32, "Bord doré", function() U.Config().border = "gold" Changed() end)
-    s.borderGold:SetPoint("TOPLEFT", 0, -132)
-    s.borderBlack = Pill(s, 140, 32, "Bord fin", function() U.Config().border = "black" Changed() end)
-    s.borderBlack:SetPoint("LEFT", s.borderGold, "RIGHT", 6, 0)
+    -- 4.9.0 : styles combinables. Le fond (un seul), puis trois options en plus.
+    s.fonds = {}
+    for i, t in ipairs({{"dore", "Doré"}, {"pixel", "Pixel"}, {"transparent", "Transparent"}}) do
+        local b = Pill(s, 94, 32, t[2], function()
+            local c = U.Config()
+            c.fond = t[1]
+            c.border = t[1] == "dore" and "gold" or "black"
+            Changed()
+        end)
+        b:SetPoint("TOPLEFT", (i - 1) * 98, -132)
+        b.value = t[1]
+        s.fonds[i] = b
+    end
+    s.extras = {}
+    for i, t in ipairs({{"inverse", "Inversé"}, {"detache", "Détaché"}, {"portrait", "Portrait"}}) do
+        local b = Pill(s, 94, 32, t[2], function()
+            local c = U.Config()
+            c[t[1]] = not c[t[1]] or nil
+            Changed()
+        end)
+        b:SetPoint("TOPLEFT", (i - 1) * 98, -170)
+        b.value = t[1]
+        s.extras[i] = b
+    end
     s.texts = {}
     s.textLabel = Font2(s, "GameFontNormalSmall", "Vie et ressource :")
     s.textLabel:SetPoint("TOPLEFT", 300, -142)
@@ -1393,8 +1503,9 @@ function U.RefreshSettings(page)
     for i, b in ipairs(s.textures) do b:Paint((c.texture or "lisse") == U.TEXTURES[i][1]) end
     s.colorClass:Paint(c.color ~= "green")
     s.colorGreen:Paint(c.color == "green")
-    s.borderGold:Paint(c.border ~= "black")
-    s.borderBlack:Paint(c.border == "black")
+    local fond = U.Fond()
+    for _, b in ipairs(s.fonds) do b:Paint(b.value == fond) end
+    for _, b in ipairs(s.extras) do b:Paint(c[b.value] == true) end
     for i, b in ipairs(s.texts) do b:Paint((c.text or "both") == U.TEXTS[i][1]) end
     for i, b in ipairs(s.units) do b:Paint(U.sel == U.UNITS[i].key) end
     local cfg = UC(U.sel)
