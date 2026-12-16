@@ -434,7 +434,7 @@ function U.Style(f)
     f.ppEdge:SetShown(detach)
     f.pp:SetShown(power)
     -- Portrait : carré de la hauteur du cadre, à gauche.
-    local port = c.portrait == true
+    local port = c.portrait == true and f.key ~= "targettarget" -- 4.9.3 : pas sur la cible de la cible
     f.port:SetSize(h, h)
     f.port:ClearAllPoints()
     f.port:SetPoint("TOPRIGHT", f, "TOPLEFT", gold and -6 or -3, 0)
@@ -965,18 +965,27 @@ local function CastBuild(f)
             if self.fade <= 0 then self.fade = nil self:Hide() self:SetAlpha(1) end
             return
         end
+        -- 4.9.3 : temps « 1.2 » ou « 1.2 / 3.0 » (restant / total), au choix.
+        local both = self.owner and UC(self.owner.key).castTotal == true
         if self.dur and self.dur.GetRemainingDuration then
             local ok, left = pcall(self.dur.GetRemainingDuration, self.dur)
-            if ok and left ~= nil then pcall(self.time.SetFormattedText, self.time, "%.1f", left) end
+            local okT, total
+            if both and self.dur.GetTotalDuration then okT, total = pcall(self.dur.GetTotalDuration, self.dur) end
+            if ok and left ~= nil then
+                if okT and total ~= nil then pcall(self.time.SetFormattedText, self.time, "%.1f / %.1f", left, total)
+                else pcall(self.time.SetFormattedText, self.time, "%.1f", left) end
+            end
         elseif self.endt then
             local now = GetTime()
             local total = self.endt - self.start
             local done = now - self.start
             if total > 0 then self:SetValue(self.channel and (total - done) / total or done / total) end
-            self.time:SetFormattedText("%.1f", math.max(0, self.endt - now))
+            if both then self.time:SetFormattedText("%.1f / %.1f", math.max(0, self.endt - now), total)
+            else self.time:SetFormattedText("%.1f", math.max(0, self.endt - now)) end
             if now >= self.endt then self:Hide() end
         end
     end)
+    cb.owner = f
     f.cast = cb
     return cb
 end
@@ -991,20 +1000,36 @@ function U.PlaceCast(f)
     local h = U.CastHeight(f)
     local w = f:GetWidth() * math.max(.5, math.min(2, tonumber(cfg.castW) or 1))
     local icon = cfg.castIcon ~= false
+    local right = cfg.castIconSide == "droite"
     local slot = cb.slot
     slot:Show()
-    slot:SetSize(w, h)
     slot:ClearAllPoints()
-    -- 4.8.6 : collée au cadre (le niveau est maintenant dedans, plus besoin de lui laisser la place).
-    if where == "dessus" then slot:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, 5)
-    else slot:SetPoint("TOPRIGHT", Bottom(f), "BOTTOMRIGHT", 0, -5) end
+    slot:SetFrameLevel(f:GetFrameLevel() + (where == "dedans" and 8 or 1))
+    if where == "dedans" then
+        -- 4.9.3 : dans le cadre : la barre recouvre la vie le temps de l'incantation, puis disparaît.
+        slot:SetAllPoints(f.hp)
+        local ok, hh = pcall(f.hp.GetHeight, f.hp)
+        h = (ok and not Secret(hh) and hh and hh > 0) and hh or h
+        w = (f.def.w * (tonumber(cfg.width) or 1)) - 4
+    else
+        slot:SetSize(w, h)
+        -- 4.8.6 : collée au cadre (le niveau est maintenant dedans, plus besoin de lui laisser la place).
+        if where == "dessus" then slot:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, 5)
+        else slot:SetPoint("TOPRIGHT", Bottom(f), "BOTTOMRIGHT", 0, -5) end
+    end
     cb:ClearAllPoints()
-    cb:SetPoint("TOPRIGHT")
-    cb:SetPoint("BOTTOMRIGHT")
-    cb:SetWidth(icon and (w - h - 3) or w)
     cb.icon:SetSize(h, h)
     cb.icon:ClearAllPoints()
-    cb.icon:SetPoint("RIGHT", cb, "LEFT", -3, 0)
+    if right then
+        cb:SetPoint("TOPLEFT")
+        cb:SetPoint("BOTTOMLEFT")
+        cb.icon:SetPoint("LEFT", cb, "RIGHT", 3, 0)
+    else
+        cb:SetPoint("TOPRIGHT")
+        cb:SetPoint("BOTTOMRIGHT")
+        cb.icon:SetPoint("RIGHT", cb, "LEFT", -3, 0)
+    end
+    cb:SetWidth(icon and (w - h - 3) or w)
     cb.icon:SetShown(icon)
     cb:SetStatusBarTexture(Texture())
     local fs = math.max(9, math.min(15, h - 6))
@@ -1335,10 +1360,11 @@ function U.BuildSettings(page, G)
     page.castPage = CreateFrame("Frame", nil, page)
     page.castPage:SetAllPoints(page)
     page.castPage:Hide()
-    page.tabMain = Pill(page, 130, 28, "Cadres", function() page.sub = nil Again() end)
-    page.tabMain:SetPoint("TOPLEFT", 400, 4)
+    -- 4.9.3 : les deux sous-onglets rentrent dans la fenêtre (ils dépassaient à droite).
+    page.tabMain = Pill(page, 120, 28, "Cadres", function() page.sub = nil Again() end)
+    page.tabMain:SetPoint("TOPLEFT", 330, 4)
     page.tabMain:SetFrameLevel(page:GetFrameLevel() + 10)
-    page.tabCast = Pill(page, 150, 28, "Incantation", function() page.sub = "cast" Again() end)
+    page.tabCast = Pill(page, 130, 28, "Incantation", function() page.sub = "cast" Again() end)
     page.tabCast:SetPoint("LEFT", page.tabMain, "RIGHT", 6, 0)
     page.tabCast:SetFrameLevel(page:GetFrameLevel() + 10)
     U.BuildCastSettings(page.castPage, G)
@@ -1395,16 +1421,17 @@ function U.BuildSettings(page, G)
             c[t[1]] = not c[t[1]] or nil
             Changed()
         end)
-        b:SetPoint("TOPLEFT", (i - 1) * 98, -170)
+        b:SetPoint("TOPLEFT", 304 + (i - 1) * 98, -132)
         b.value = t[1]
         s.extras[i] = b
     end
+    -- 4.9.3 : le texte de la vie sur sa propre ligne (il chevauchait les styles).
     s.texts = {}
     s.textLabel = Font2(s, "GameFontNormalSmall", "Vie et ressource :")
-    s.textLabel:SetPoint("TOPLEFT", 300, -142)
+    s.textLabel:SetPoint("TOPLEFT", 0, -180)
     for i, t in ipairs(U.TEXTS) do
-        local b = Pill(s, 72, 32, t[2], function() U.Config().text = t[1] Changed() end)
-        b:SetPoint("TOPLEFT", 300 + 110 + (i - 1) * 76 - 110, -164)
+        local b = Pill(s, 80, 32, t[2], function() U.Config().text = t[1] Changed() end)
+        b:SetPoint("TOPLEFT", 130 + (i - 1) * 86, -170)
         s.texts[i] = b
     end
 
@@ -1571,9 +1598,9 @@ function U.BuildCastSettings(s, G)
     s.placeLabel = Font2(s, "GameFontNormalSmall", "Place")
     s.placeLabel:SetPoint("TOPLEFT", 0, -122)
     s.place = {}
-    for i, w in ipairs({{"dessus", "Dessus"}, {"dessous", "Dessous"}, {"non", "Non"}}) do
-        local b = Pill(s, 110, 34, w[2], function() UC(U.castSel).cast = w[1] Changed() end)
-        b:SetPoint("TOPLEFT", 90 + (i - 1) * 116, -112)
+    for i, w in ipairs({{"dessus", "Dessus"}, {"dedans", "Dans le cadre"}, {"dessous", "Dessous"}, {"non", "Non"}}) do
+        local b = Pill(s, 120, 34, w[2], function() UC(U.castSel).cast = w[1] Changed() end)
+        b:SetPoint("TOPLEFT", 60 + (i - 1) * 126, -112)
         b.value = w[1]
         s.place[i] = b
     end
@@ -1599,16 +1626,29 @@ function U.BuildCastSettings(s, G)
     s.name:SetPoint("LEFT", s.icon, "RIGHT", 8, 0)
     s.time = Pill(s, 170, 34, "", function() Flag("castTime") end)
     s.time:SetPoint("LEFT", s.name, "RIGHT", 8, 0)
-    Section(s, "Barre d'incantation du jeu (joueur)", 0, -268, 600)
+    -- 4.9.3 : icône à gauche ou à droite ; temps restant seul ou « restant / total ».
+    s.side = Pill(s, 200, 34, "", function()
+        local cfg = UC(U.castSel)
+        cfg.castIconSide = cfg.castIconSide ~= "droite" and "droite" or nil
+        Changed()
+    end)
+    s.side:SetPoint("TOPLEFT", 0, -256)
+    s.total = Pill(s, 240, 34, "", function()
+        local cfg = UC(U.castSel)
+        cfg.castTotal = not cfg.castTotal or nil
+        Changed()
+    end)
+    s.total:SetPoint("LEFT", s.side, "RIGHT", 8, 0)
+    Section(s, "Barre d'incantation du jeu (joueur)", 0, -310, 600)
     s.blizz = Pill(s, 260, 34, "", function()
         local c = U.Config()
         c.blizzCast = not c.blizzCast or nil
         U.needReload = true
         Again()
     end)
-    s.blizz:SetPoint("TOPLEFT", 0, -292)
-    s.help = Font2(s, "GameFontDisableSmall", "Dessus ou dessous du cadre. Les effets se rangent autour. Ouvre « Réduire » en haut pour voir le résultat ; une incantation montre la barre.")
-    s.help:SetPoint("TOPLEFT", 0, -340)
+    s.blizz:SetPoint("TOPLEFT", 0, -334)
+    s.help = Font2(s, "GameFontDisableSmall", "Dessus, dans le cadre (elle recouvre la vie pendant l'incantation) ou dessous. Les effets se rangent autour. Touche « Réduire » en haut pour voir le résultat.")
+    s.help:SetPoint("TOPLEFT", 0, -384)
     s.help:SetWidth(600)
     s.help:SetJustifyH("LEFT")
 end
@@ -1626,6 +1666,10 @@ function U.RefreshCastSettings(s)
     s.name:Paint(cfg.castName ~= false)
     s.time.text:SetText(cfg.castTime == false and "Temps : non" or "Temps : oui")
     s.time:Paint(cfg.castTime ~= false)
+    s.side.text:SetText(cfg.castIconSide == "droite" and "Icône à droite" or "Icône à gauche")
+    s.side:Paint(true)
+    s.total.text:SetText(cfg.castTotal and "Temps : 1.2 / 3.0" or "Temps : 1.2")
+    s.total:Paint(cfg.castTotal == true)
     local c = U.Config()
     s.blizz.text:SetText(c.blizzCast and "Celle du jeu : affichée" or "Celle du jeu : cachée")
     s.blizz:Paint(not c.blizzCast)
