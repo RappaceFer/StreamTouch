@@ -272,12 +272,17 @@ function U.Full(f)
         end
         f.level:SetTextColor(r, g, b)
     end
-    local showLv = cfg.level ~= false
+    -- 4.8.4 : pas de niveau sur la cible de la cible (sauf si on le demande).
+    local showLv = cfg.level ~= false and (f.key ~= "targettarget" or cfg.level == true)
     f.level:SetShown(showLv)
-    -- Le nom se met juste après le niveau (ou au bord si le niveau est caché).
+    -- Le nom se met juste après le niveau (ou au bord si le niveau est caché), et s'arrête avant
+    -- la vie : un nom trop long est coupé au lieu de passer sous les chiffres.
     f.name:ClearAllPoints()
     if showLv then f.name:SetPoint("LEFT", f.level, "RIGHT", 5, 0)
     else f.name:SetPoint("LEFT", f.hp, "LEFT", 6, 0) end
+    f.name:SetPoint("RIGHT", f.hpText, "LEFT", -6, 0)
+    pcall(f.name.SetWordWrap, f.name, false)
+    pcall(f.name.SetJustifyH, f.name, "LEFT")
     if f.name.GetFont then
         local font, size, flags = f.name:GetFont()
         if font and size then pcall(f.level.SetFont, f.level, font, size, flags) end
