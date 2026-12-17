@@ -44,8 +44,7 @@ public final class FiltreVideo {
         AUCUN("aucun", "Aucun", "None", 0f, 1f, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 0f),
         // 1.3.1 : plus lumineux (ombres relevées, gamma), couleurs plus riches, sans vignette.
         DIVIN("divin", "Divin", "Divine", .7f, 1.1f, 1.08f, .015f, .92f, .05f, 1f, 0f, 1f, 0f, 0f),
-        // 1.3.0 : Divin + le réseau de neurones (stream en demi-définition, l'IA du téléphone le double).
-        IA("ia", "IA maximum", "Max AI", .7f, 1.1f, 1.08f, .015f, .92f, .05f, .3f, 0f, 1f, 0f, 0f),
+        // 1.1.17 : « IA maximum » retirée (aspect peinture) : ceux qui l'avaient passent sur Divin (voir de()).
         NET("net", "Net", "Sharp", .5f, 1.08f, 1.06f, .015f, .92f, .05f, 1f, 0f, 1f, 0f, 0f),
         ECLATANT("eclatant", "Éclatant", "Vivid", .55f, 1.08f, 1.06f, .01f, .96f, .06f, .55f, 0f, 1f, 0f, 0f),
         CINEMA("cinema", "Cinéma", "Cinema", .3f, 1f, 1.08f, .01f, .95f, .25f, .45f, .22f, 1f, 0f, 0f),
@@ -68,6 +67,7 @@ public final class FiltreVideo {
         }
 
         static Ambiance de(String cle) {
+            if ("ia".equals(cle)) return DIVIN;
             for (Ambiance a : values()) if (a.cle.equals(cle)) return a;
             return AUCUN;
         }
@@ -121,14 +121,14 @@ public final class FiltreVideo {
         return true;
     }
 
-    static float magie(Ambiance a) { return a == Ambiance.DIVIN || a == Ambiance.IA ? 1f : 0f; }
+    static float magie(Ambiance a) { return a == Ambiance.DIVIN ? 1f : 0f; }
 
     /**
      * Démarre le filtre vers l'écran donné, si une ambiance est choisie. Rend null sans ambiance ou en cas d'échec :
      * le décodeur écrit alors directement sur l'écran, comme avant.
      */
     /** Le mode IA est choisi : le stream doit partir en demi-définition (à la prochaine connexion). */
-    public static boolean modeIA(Context c) { return ambiance(c) == Ambiance.IA; }
+    public static boolean modeIA(Context c) { return false; } // 1.1.17 : plus de mode IA, pleine définition
 
     public static FiltreVideo demarrer(Context c, Surface ecran, int largeur, int hauteur, boolean agrandir) {
         Ambiance a = ambiance(c);
@@ -139,10 +139,6 @@ public final class FiltreVideo {
         FiltreVideo f = new FiltreVideo(valeurs(c, a), largeur, hauteur);
         f.magie = magie(a);
         f.appli = c.getApplicationContext();
-        if (a == Ambiance.IA && agrandir) {
-            f.reseauLourd = ReseauIA.lire(c, ReseauIA.LOURD);
-            f.reseauLeger = ReseauIA.lire(c, ReseauIA.LEGER);
-        }
         if (!f.lancer(ecran)) {
             f.arreter();
             return null;

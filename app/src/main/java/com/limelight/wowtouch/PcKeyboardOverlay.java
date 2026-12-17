@@ -219,33 +219,26 @@ final class PcKeyboardOverlay implements Clavier {
         });
     }
 
-    // Le jeu tourne avec un clavier américain : un caractère ASCII y est tapé par sa touche (avec Maj au besoin).
-    private static final String US_BAS="`1234567890-=[]\\;',./ ", US_HAUT="~!@#$%^&*()_+{}|:\"<>?";
-    private static final TouchKey[] US_TOUCHES={TouchKey.KEY_OEM_3,TouchKey.KEY_1,TouchKey.KEY_2,TouchKey.KEY_3,
-        TouchKey.KEY_4,TouchKey.KEY_5,TouchKey.KEY_6,TouchKey.KEY_7,TouchKey.KEY_8,TouchKey.KEY_9,TouchKey.KEY_0,
-        TouchKey.KEY_OEM_MINUS,TouchKey.KEY_OEM_PLUS,TouchKey.KEY_OEM_4,TouchKey.KEY_OEM_6,TouchKey.KEY_OEM_5,
-        TouchKey.KEY_OEM_1,TouchKey.KEY_OEM_7,TouchKey.KEY_OEM_COMMA,TouchKey.KEY_OEM_PERIOD,TouchKey.KEY_OEM_2,
-        TouchKey.KEY_SPACE};
+    // 1.1.17 : StreamTouch joue sur ton PC, avec SA disposition de clavier (suisse, AZERTY…), pas un clavier américain
+    // comme Azeroth Pocket. Les signes, accents et caractères de Maj ou AltGr partent donc comme du texte : le PC
+    // reçoit exactement le caractère affiché, quelle que soit sa langue de clavier. Seules les lettres passent par
+    // leur touche (comme avant). La disposition affichée est celle choisie dans le Grimoire (Clavier).
     private void taper(String s){
         // Maj de la couche : relâchée avant de taper le caractère lui-même.
         if(latched.remove(TouchKey.KEY_SHIFT_L)) remote.injectKeyRelease(TouchKey.KEY_SHIFT_L);
         latched.remove(TouchKey.KEY_ALT_R);
         if(s.length()==1){
             char c=s.charAt(0);
-            TouchKey k=null; boolean haut=false;
-            if(c>='a'&&c<='z') k=fromVk(Character.toUpperCase(c));
-            else if(c>='A'&&c<='Z'){ k=fromVk(c); haut=true; }
-            else {
-                int i=US_BAS.indexOf(c);
-                if(i>=0) k=US_TOUCHES[i];
-                else { i=US_HAUT.indexOf(c); if(i>=0){ k=US_TOUCHES[i]; haut=true; } }
-            }
-            if(k!=null){
-                if(haut) remote.injectKeyPress(TouchKey.KEY_SHIFT_L);
-                remote.injectKeyPress(k);
-                remote.injectKeyRelease(k);
-                if(haut) remote.injectKeyRelease(TouchKey.KEY_SHIFT_L);
-                return;
+            if(c>='a'&&c<='z'||c>='A'&&c<='Z'){
+                boolean haut=c>='A'&&c<='Z';
+                TouchKey k=fromVk(Character.toUpperCase(c));
+                if(k!=null){
+                    if(haut) remote.injectKeyPress(TouchKey.KEY_SHIFT_L);
+                    remote.injectKeyPress(k);
+                    remote.injectKeyRelease(k);
+                    if(haut) remote.injectKeyRelease(TouchKey.KEY_SHIFT_L);
+                    return;
+                }
             }
         }
         remote.injectText(s);

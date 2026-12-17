@@ -1277,6 +1277,14 @@ do
             aide = "Le jeu calcule l'image à 85 % et le FSR d'AMD l'agrandit : 20 à 30 % d'images en plus. "
                 .. "WoW est calé sur 90 images par seconde (le rythme du streaming) : plus régulier, moins chaud.",
             cvars = {renderScale = "0.85", ResampleQuality = "3", maxFPS = "90"}},
+        -- 4.0.1 : le plus proche du DLSS pour ta carte AMD (WoW n'a pas de DLSS, seulement le FSR 1) : ne rien
+        -- agrandir du tout. Chaque pixel calculé à la taille de l'écran, bords lissés par le CMAA (le CMAA2 tramait
+        -- l'herbe), un léger affûtage : l'image la plus propre, et la plus facile à compresser pour le streaming.
+        {cle = "fin", nom = "Pleine définition (le plus beau)", icone = "Interface\\Icons\\INV_Misc_Spyglass_03",
+            aide = "Le jeu calcule chaque pixel à la taille de l'écran (100 %), sans rien agrandir : ni flou ni contours "
+                .. "retouchés. Bords lisses sans scintillement (CMAA). Remplace « Plus d'images (FSR) ». Demande plus "
+                .. "à la carte graphique.",
+            cvars = {renderScale = "1", ResampleQuality = "3", ffxAntiAliasingMode = "3", maxFPS = "90"}},
     }
     local function DBG()
         local db = StreamingTouchDB
@@ -1320,6 +1328,9 @@ do
         local db = DBG()
         if not db then return end
         db.graphismes[cle] = on and true or false
+        -- 4.0.1 : « Pleine définition » et « Plus d'images (FSR) » ne vont pas ensemble.
+        if on and cle == "fin" then db.graphismes.fsr = false end
+        if on and cle == "fsr" then db.graphismes.fin = false end
         Recalculer(db)
         if addon.settings and addon.settings.Refresh then pcall(addon.settings.Refresh) end
     end
@@ -1337,11 +1348,28 @@ do
         self:UnregisterEvent("PLAYER_ENTERING_WORLD")
         C_Timer.After(3, function()
             local db = DBG()
+            -- 4.0.1 : une fois, « Pleine définition » prend la place du FSR (l'image la plus belle au streaming).
+            local aFin = false
+            for _, g in ipairs(GROUPES) do if g.cle == "fin" then aFin = true end end
+            if db and aFin and db.graphismesV1 and not db.graphismesFinV1 and not InCombatLockdown() then
+                db.graphismesFinV1 = true
+                if db.graphismes.base or db.graphismes.plus or db.graphismes.fsr then
+                    db.graphismes.fsr, db.graphismes.fin = false, true
+                    Recalculer(db)
+                    Note("graphismes : « Pleine définition » remplace le FSR (image plus fine). Réglages > Graphismes pour revenir.")
+                end
+            end
             if not db or db.graphismesV1 then return end
             db.graphismesV1 = true
             local off = db.beauteV1 == "off"
             local moins = db.beauteV2 == "off"
-            Tout(not off, not off and not moins, not off and not moins)
+            Tout(not off, not off and not moins, false)
+            -- 4.0.1 : un nouveau personnage part directement en pleine définition (plutôt que le FSR).
+            if aFin then
+                db.graphismesFinV1 = true
+                db.graphismes.fin = not off and not moins
+                Recalculer(db)
+            end
             Note("réglages graphiques : Réglages > Graphismes pour les activer ou non.")
         end)
     end)

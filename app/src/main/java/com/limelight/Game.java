@@ -2916,7 +2916,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private Point ecranIA;
 
     public String choisirAmbiance(FiltreVideo.Ambiance a) {
-        boolean voulu = a == FiltreVideo.Ambiance.IA;
+        boolean voulu = false; // 1.1.17 : plus de mode IA
         if (voulu != (ecranIA != null)) {
             FiltreVideo.choisir(this, a);
             return voulu ? "Mode IA : il démarre à la prochaine connexion au PC (le stream change de définition)."
