@@ -160,6 +160,14 @@ function U.Build(d)
     f.name:SetPoint("LEFT", f.hp, "LEFT", 6, 0)
     f.hpText = Font(top, 12, "RIGHT")
     f.hpText:SetPoint("RIGHT", f.hp, "RIGHT", -6, 0)
+    -- 4.10.4 : icône d'état (combat / repos), juste avant la vie, sur le cadre du joueur.
+    if d.key == "player" then
+        f.state = top:CreateTexture(nil, "OVERLAY")
+        f.state:SetTexture("Interface\\CharacterFrame\\UI-StateIcon")
+        f.state:SetSize(18, 18)
+        f.state:SetPoint("RIGHT", f.hpText, "LEFT", -3, 0)
+        f.state:Hide()
+    end
     f.ppText = Font(top, 10, "RIGHT")
     f.ppText:SetPoint("RIGHT", f.pp, "RIGHT", -6, 0)
     -- 4.8.3 : le niveau dans le cadre, devant le nom.
@@ -259,8 +267,9 @@ function U.PaintHealth(f)
     local r, g, b = HealthColor(f)
     local clear = U.Fond() == "transparent"
     local op = clear and U.Opacite() or 1
-    -- 4.10.2 : la transparence touche le fond, pas la partie colorée : on voit toujours la vie bouger.
-    local fill = clear and math.max(.7, op) or 1
+    -- 4.10.2 : en combat, la partie colorée reste bien visible (on voit la vie bouger).
+    -- 4.10.4 : hors combat, elle suit l'opacité choisie (vraiment transparent).
+    local fill = clear and (U.inCombat and math.max(.7, op) or op) or 1
     if U.Config().inverse then
         -- Inversé : la vie restante discrète, la vie perdue en couleur bien visible.
         f.hp:SetStatusBarColor(.13, .13, .14, clear and math.max(.25, op * .5) or 1)
@@ -289,10 +298,32 @@ do
     local e = CreateFrame("Frame")
     e:RegisterEvent("PLAYER_REGEN_DISABLED")
     e:RegisterEvent("PLAYER_REGEN_ENABLED")
+    e:RegisterEvent("PLAYER_UPDATE_RESTING")
+    e:RegisterEvent("PLAYER_ENTERING_WORLD")
     e:SetScript("OnEvent", function(_, ev)
-        U.inCombat = ev == "PLAYER_REGEN_DISABLED"
-        pcall(U.CombatLook)
+        if ev == "PLAYER_REGEN_DISABLED" or ev == "PLAYER_REGEN_ENABLED" then
+            U.inCombat = ev == "PLAYER_REGEN_DISABLED"
+            pcall(U.CombatLook)
+        end
+        pcall(U.StateIcon)
     end)
+end
+-- 4.10.4 : petite icône d'état dans le cadre du joueur : épées en combat, « Zzz » au repos.
+function U.StateIcon()
+    local d = U.byKey and U.byKey.player
+    local f = d and d.frame
+    if not f or not f.state then return end
+    local fight = U.inCombat or (UnitAffectingCombat and UnitAffectingCombat("player") == true)
+    local rest = not fight and IsResting and IsResting()
+    if fight then
+        f.state:SetTexCoord(.5, 1, 0, .49)
+        f.state:Show()
+    elseif rest then
+        f.state:SetTexCoord(0, .5, 0, .421875)
+        f.state:Show()
+    else
+        f.state:Hide()
+    end
 end
 function U.Portrait(f)
     if not (U.Config().portrait and f.port:IsShown()) then return end
@@ -378,7 +409,8 @@ function U.Full(f)
     f.name:ClearAllPoints()
     if showLv then f.name:SetPoint("LEFT", f.level, "RIGHT", 5, 0)
     else f.name:SetPoint("LEFT", f.hp, "LEFT", 6, 0) end
-    f.name:SetPoint("RIGHT", f.hpText, "LEFT", -6, 0)
+    f.name:SetPoint("RIGHT", f.state or f.hpText, "LEFT", f.state and -3 or -6, 0)
+    if f.state then pcall(U.StateIcon) end
     pcall(f.name.SetWordWrap, f.name, false)
     pcall(f.name.SetJustifyH, f.name, "LEFT")
     if f.name.GetFont then
