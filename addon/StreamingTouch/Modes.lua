@@ -86,6 +86,18 @@ function M.Scale(oldW, oldH, W, H)
             v.x, v.y = v.x * W / oldW, v.y * H / oldH
         end
     end
+    -- 4.10.5 : les places des cadres (une par cadre) et de la barre d'XP suivent aussi.
+    local un = Holder(db, "unites")
+    local list = {}
+    if un and type(un.units) == "table" then
+        for _, cfg in pairs(un.units) do if type(cfg) == "table" then list[#list + 1] = cfg.pos end end
+    end
+    if un and type(un.xp) == "table" then list[#list + 1] = un.xp.pos end
+    for _, p in ipairs(list) do
+        if type(p) == "table" and tonumber(p.x) and tonumber(p.y) then
+            p.x, p.y = p.x * W / oldW, p.y * H / oldH
+        end
+    end
 end
 
 -- Tout se replace selon les valeurs du profil (hors combat : les boutons sécurisés ne bougent pas en combat).
@@ -97,6 +109,12 @@ function M.Reapply()
     if addon.barre and addon.barre.Layout then pcall(addon.barre.Layout) end
     if addon.carte and addon.carte.active and addon.carte.Place then pcall(addon.carte.Place) end
     if addon.PositionChat then pcall(addon.PositionChat) end
+    -- 4.10.5 : les cadres et la barre d'XP se replacent aussi (ils restaient à la place de l'autre écran).
+    local U = addon.unites
+    if U then
+        if U.On and U.On() and U.ApplyAll then pcall(U.ApplyAll) end
+        if U.XPStyle then pcall(U.XPStyle) end
+    end
     local K = addon.sac
     if K and K.bags and K.bags.frame and K.bags.frame:IsShown() then pcall(K.bags.Layout, K.bags) end
     if addon.settings and addon.settings.panel and addon.settings.panel:IsShown() then

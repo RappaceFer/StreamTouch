@@ -1751,6 +1751,7 @@ function U.XPUpdate()
     local mode = c.text
     if x.textOnly then
         local rest = x.tip3 and x.tip3:match("%((%d+) %%%)")
+        if rest == "0" then rest = nil end -- 4.10.5 : pas de « +0 % »
         if pct then
             x.text:SetText("|cffffd100XP|r " .. string.format("%.0f", pct) .. " %" .. (rest and (" |cff4d9fff+" .. rest .. " %|r") or ""))
         else
