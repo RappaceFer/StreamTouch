@@ -314,8 +314,17 @@ function U.Health(f)
     local unit = f.unit
     if not UnitExists(unit) then return end
     local cur, max = UnitHealth(unit), UnitHealthMax(unit)
-    pcall(f.hp.SetMinMaxValues, f.hp, 0, max)
-    pcall(f.hp.SetValue, f.hp, cur)
+    -- 4.10.3 : la barre suit le pourcentage donné par le jeu (0 à 100), la voie prévue pour les valeurs
+    -- secrètes en combat ; sinon la vie et la vie maximum.
+    local pct = Percent(unit, false)
+    local done = false
+    if pct ~= nil then
+        done = pcall(f.hp.SetMinMaxValues, f.hp, 0, 100) and pcall(f.hp.SetValue, f.hp, pct)
+    end
+    if not done then
+        pcall(f.hp.SetMinMaxValues, f.hp, 0, max)
+        pcall(f.hp.SetValue, f.hp, cur)
+    end
     local dead, ghost, off = false, false, false
     pcall(function() dead = UnitIsDead(unit) == true end)
     pcall(function() ghost = UnitIsGhost(unit) == true end)
