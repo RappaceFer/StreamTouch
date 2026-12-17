@@ -130,11 +130,16 @@ function M.Build()
     h.clock = Text(h.info, 11)
     h.clock:SetPoint("TOP", h, "TOP", 0, -6)
     -- Toucher le nom de la zone : la carte du monde.
-    h.zoneButton = CreateFrame("Button", nil, h.info)
+    -- 4.10.6 : bouton sûr (macro) : ouvrir la carte depuis notre code la « contaminait ».
+    h.zoneButton = CreateFrame("Button", "StreamingTouchCarteZone", UIParent, "SecureActionButtonTemplate")
     h.zoneButton:SetAllPoints(h.zone)
-    h.zoneButton:SetScript("OnClick", function()
-        if ToggleWorldMap then pcall(ToggleWorldMap) end
-    end)
+    h.zoneButton:SetFrameStrata(h.info:GetFrameStrata())
+    h.zoneButton:SetFrameLevel(h.info:GetFrameLevel() + 5)
+    h.zoneButton:RegisterForClicks("AnyUp")
+    h.zoneButton:SetAttribute("type", "macro")
+    h.zoneButton:SetAttribute("macrotext", "/run ToggleWorldMap()")
+    h.info:HookScript("OnShow", function() if not InCombatLockdown() then h.zoneButton:Show() end end)
+    h.info:HookScript("OnHide", function() if not InCombatLockdown() then h.zoneButton:Hide() end end)
     h.zoom = {}
     for i, def in ipairs({{"+", 1, "BOTTOMRIGHT"}, {"-", -1, "BOTTOMLEFT"}}) do
         local b = CreateFrame("Button", nil, h.info)

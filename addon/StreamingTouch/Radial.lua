@@ -114,7 +114,9 @@ R.CATS = {
         {k = "BAGS", l = "Sacs", i = {"INV_Misc_Bag_08", "INV_Misc_Bag_10", "INV_Misc_Bag_07_Black", "INV_Misc_Bag_Felcloth"},
             click = {"MainMenuBarBackpackButton"}, run = Try(function() ToggleAllBags() end)},
         {k = "MAP", l = "Carte", i = {"INV_Misc_Map_01", "INV_Misc_Map02", "INV_Scroll_03"},
-            click = {"WorldMapMicroButton"}, run = Try(function() ToggleWorldMap() end)},
+            -- 4.10.6 : la carte s'ouvre par une macro (sûre), plus par notre code : l'ouvrir depuis l'addon
+            -- « contaminait » la carte (journal du jeu : targetScrollY), qui se faisait ensuite bloquer en combat.
+            click = {"WorldMapMicroButton"}, text = "/run ToggleWorldMap()"},
         {k = "SOCIAL", l = "Social", i = {"INV_Misc_GroupNeedMore", "INV_Misc_GroupLooking", "Spell_Holy_PrayerOfHealing02"},
             click = {"SocialsMicroButton", "QuickJoinToastButton"}, run = Try(function() ToggleFriendsFrame() end)},
         {k = "GUILD", l = "Guilde", i = {"INV_Shirt_GuildTabard_01", "INV_Misc_TabardSummer01"},
