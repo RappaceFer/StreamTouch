@@ -141,8 +141,17 @@ final class PcKeyboardOverlay implements Clavier {
                 }
             }
         }
+        // Les touches de caractère montrent ce qu'elles tapent maintenant (minuscules, Maj ou AltGr).
+        boolean altgr=latched.contains(TouchKey.KEY_ALT_R), shift=latched.contains(TouchKey.KEY_SHIFT_L);
+        for(CleCar c:cles){
+            String s=altgr?c.alt:(shift?(c.maj!=null?c.maj:c.base):(lettre(c.base)?c.base.toLowerCase(java.util.Locale.ROOT):c.base));
+            c.vue.setText(s==null?"":s);
+            c.vue.setAlpha(altgr&&c.alt==null?.35f:1f);
+        }
     }
     private void modifierTap(TouchKey mod) {
+        // AltGr : une couche du clavier à l'écran (le jeu a un clavier américain, sans AltGr) : rien n'est envoyé.
+        if(mod==TouchKey.KEY_ALT_R){ if(!latched.remove(mod)) latched.add(mod); refreshLabels(); return; }
         if(latched.remove(mod))remote.injectKeyRelease(mod);
         else {latched.add(mod);remote.injectKeyPress(mod);}
         refreshLabels();
@@ -154,37 +163,114 @@ final class PcKeyboardOverlay implements Clavier {
     }
     private void addKey(LinearLayout row,String label) { addKey(row,label,mapping.get(label)); }
 
-    /**
-     * Touche de caractère : ce qui est écrit dessus est ce qui arrive dans le jeu, quelle que soit la langue du clavier
-     * Windows. Lettres A-Z et chiffres : la touche du PC (marche aussi pour les raccourcis du jeu). Accents et signes :
-     * envoyés comme texte, donc exactement le caractère affiché.
-     */
-    private void addChar(LinearLayout row,String label,TouchKey position) {
-        char ch=label.length()==1?label.charAt(0):0;
-        if(ch>='A'&&ch<='Z'||ch>='0'&&ch<='9'){ addKey(row,label,fromVk(ch)); return; }
-        int vk=position.wireCode&0xFF;
-        if(vk>=0x30&&vk<=0x39){ addKey(row,label,position); return; } // AZERTY : & é " … gardent la touche 1 à 0 (barres d'action)
+    // Streaming Touch 1.1.16 (repris d'Azeroth Pocket) : chaque touche de caractère connaît ses trois niveaux (normal, Maj, AltGr, voir Niveaux).
+    // Les étiquettes suivent Maj et AltGr, et une bulle au-dessus du doigt montre ce qui va être tapé.
+    private static final class CleCar {
+        final TextView vue; final String base, maj, alt; final TouchKey position;
+        CleCar(TextView v,String b,String m,String a,TouchKey p){vue=v;base=b;maj=m;alt=a;position=p;}
+    }
+    private final java.util.List<CleCar> cles=new java.util.ArrayList<>();
+    private TextView bulle;
+    private static boolean lettre(String s){ return s.length()==1&&s.charAt(0)>='A'&&s.charAt(0)<='Z'; }
+
+    /** Ce que la touche va taper maintenant (selon Maj et AltGr), ou null. */
+    private String sortie(CleCar c){
+        if(latched.contains(TouchKey.KEY_ALT_R)) return c.alt;
+        if(latched.contains(TouchKey.KEY_SHIFT_L)) return c.maj!=null?c.maj:c.base.toUpperCase(java.util.Locale.ROOT);
+        if(lettre(c.base)) return c.base.toLowerCase(java.util.Locale.ROOT);
+        int vk=c.position.wireCode&0xFF;
+        // Rangée des chiffres : le chiffre (barres d'action), même en AZERTY.
+        if(vk>=0x30&&vk<=0x39) return Character.toString((char)vk);
+        return c.base.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Touche de caractère. Lettres et chiffres sans AltGr : la vraie touche du jeu, tenue tant que le doigt reste
+     *  (raccourcis). Le reste (signes, accents, Maj ou AltGr sur un chiffre) : le caractère affiché, au relâchement. */
+    private void addChar(LinearLayout row,String label,TouchKey position,String maj,String alt) {
         addKey(row,label,null);
-        View t=row.getChildAt(row.getChildCount()-1);
+        TextView t=(TextView)row.getChildAt(row.getChildCount()-1);
+        CleCar c=new CleCar(t,label,maj,alt,position);
+        cles.add(c);
+        char ch=label.length()==1?label.charAt(0):0;
+        int vk=position.wireCode&0xFF;
+        final TouchKey jeu=(ch>='A'&&ch<='Z'||ch>='0'&&ch<='9')?fromVk(ch):(vk>=0x30&&vk<=0x39?position:null);
+        final boolean estLettre=ch>='A'&&ch<='Z';
+        final TouchKey[] tenue=new TouchKey[1];
         t.setOnTouchListener((v,event)->{
             int action=event.getActionMasked();
-            if(action==MotionEvent.ACTION_DOWN){ v.setAlpha(.65f); return true; }
-            if(action==MotionEvent.ACTION_UP){
-                boolean maj=latched.contains(TouchKey.KEY_SHIFT_L);
-                String haut=label.toUpperCase(java.util.Locale.ROOT), bas=label.toLowerCase(java.util.Locale.ROOT);
-                if(maj && haut.equals(bas)){
-                    // Maj + signe (? ! + …) : la touche du PC avec Maj, comme un vrai clavier.
-                    remote.injectKeyPress(position); remote.injectKeyRelease(position);
-                } else {
-                    if(maj) { remote.injectKeyRelease(TouchKey.KEY_SHIFT_L); latched.remove(TouchKey.KEY_SHIFT_L); }
-                    remote.injectText(maj?haut:bas);
+            if(action==MotionEvent.ACTION_DOWN){
+                v.setAlpha(.65f);
+                montrerBulle(v,sortie(c));
+                boolean altgr=latched.contains(TouchKey.KEY_ALT_R), shift=latched.contains(TouchKey.KEY_SHIFT_L);
+                if(jeu!=null&&!altgr&&(!shift||estLettre)){ remote.injectKeyPress(jeu); tenue[0]=jeu; }
+                return true;
+            }
+            if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+                v.setAlpha(1f);
+                cacherBulle();
+                if(tenue[0]!=null){ remote.injectKeyRelease(tenue[0]); tenue[0]=null; }
+                else if(action==MotionEvent.ACTION_UP){
+                    String s=sortie(c);
+                    if(s!=null&&!s.isEmpty()) taper(s);
                 }
                 releaseModifiers();
             }
-            if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL) v.setAlpha(1f);
             return true;
         });
     }
+
+    // Le jeu tourne avec un clavier américain : un caractère ASCII y est tapé par sa touche (avec Maj au besoin).
+    private static final String US_BAS="`1234567890-=[]\\;',./ ", US_HAUT="~!@#$%^&*()_+{}|:\"<>?";
+    private static final TouchKey[] US_TOUCHES={TouchKey.KEY_OEM_3,TouchKey.KEY_1,TouchKey.KEY_2,TouchKey.KEY_3,
+        TouchKey.KEY_4,TouchKey.KEY_5,TouchKey.KEY_6,TouchKey.KEY_7,TouchKey.KEY_8,TouchKey.KEY_9,TouchKey.KEY_0,
+        TouchKey.KEY_OEM_MINUS,TouchKey.KEY_OEM_PLUS,TouchKey.KEY_OEM_4,TouchKey.KEY_OEM_6,TouchKey.KEY_OEM_5,
+        TouchKey.KEY_OEM_1,TouchKey.KEY_OEM_7,TouchKey.KEY_OEM_COMMA,TouchKey.KEY_OEM_PERIOD,TouchKey.KEY_OEM_2,
+        TouchKey.KEY_SPACE};
+    private void taper(String s){
+        // Maj de la couche : relâchée avant de taper le caractère lui-même.
+        if(latched.remove(TouchKey.KEY_SHIFT_L)) remote.injectKeyRelease(TouchKey.KEY_SHIFT_L);
+        latched.remove(TouchKey.KEY_ALT_R);
+        if(s.length()==1){
+            char c=s.charAt(0);
+            TouchKey k=null; boolean haut=false;
+            if(c>='a'&&c<='z') k=fromVk(Character.toUpperCase(c));
+            else if(c>='A'&&c<='Z'){ k=fromVk(c); haut=true; }
+            else {
+                int i=US_BAS.indexOf(c);
+                if(i>=0) k=US_TOUCHES[i];
+                else { i=US_HAUT.indexOf(c); if(i>=0){ k=US_TOUCHES[i]; haut=true; } }
+            }
+            if(k!=null){
+                if(haut) remote.injectKeyPress(TouchKey.KEY_SHIFT_L);
+                remote.injectKeyPress(k);
+                remote.injectKeyRelease(k);
+                if(haut) remote.injectKeyRelease(TouchKey.KEY_SHIFT_L);
+                return;
+            }
+        }
+        remote.injectText(s);
+    }
+
+    /** La bulle au-dessus du doigt : le caractère qui va être tapé. */
+    private void montrerBulle(View cle,String s){
+        if(s==null||s.isEmpty()){ cacherBulle(); return; }
+        int w=dp(52),h=dp(58);
+        if(bulle==null){
+            bulle=text("",26,true);
+            bulle.setBackground(bg(0x2A1A0E,235,0xFFD9A84A));
+            bulle.setElevation(dp(6));
+        }
+        bulle.setText(s);
+        if(bulle.getParent()==null) parent.addView(bulle,new FrameLayout.LayoutParams(w,h,Gravity.TOP|Gravity.LEFT));
+        int[] a=new int[2],b=new int[2];
+        cle.getLocationInWindow(a); parent.getLocationInWindow(b);
+        float x=a[0]-b[0]+cle.getWidth()/2f-w/2f, y=a[1]-b[1]-h-dp(4);
+        bulle.setX(Math.max(0,Math.min(Math.max(0,parent.getWidth()-w),x)));
+        bulle.setY(Math.max(0,y));
+        bulle.setVisibility(View.VISIBLE);
+        bulle.bringToFront();
+    }
+    private void cacherBulle(){ if(bulle!=null) bulle.setVisibility(View.GONE); }
     private void addKey(LinearLayout row,String label,TouchKey toucheFixe) {
         TextView t=text(label,label.startsWith("F")&&label.length()>1?8:10,false);
         int alpha=Math.max(18,Math.min(255,Math.round(255*opacity/100f)));
@@ -215,6 +301,7 @@ final class PcKeyboardOverlay implements Clavier {
         scale=TouchConfig.getKeyboardScale(activite);
         opacity=TouchConfig.getKeyboardOpacity(activite);
         board.removeAllViews();
+        cles.clear();
         int bgAlpha=Math.round(255*opacity/100f*.28f);
         board.setBackground(bg(0x1A100A,bgAlpha,0xB0D9A84A));
         LinearLayout head=new LinearLayout(activite);
@@ -271,18 +358,18 @@ final class PcKeyboardOverlay implements Clavier {
         LinearLayout f=rangee();
         for(String label:new String[]{"Esc","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10"})addKey(f,label);
         LinearLayout r1=rangee();
-        for(int i=0;i<d.chiffres.length;i++)addChar(r1,d.chiffres[i],Disposition.CHIFFRES[i]);
+        for(int i=0;i<d.chiffres.length;i++)addChar(r1,d.chiffres[i],Disposition.CHIFFRES[i],Niveaux.maj(d,0,i),Niveaux.altgr(d,0,i));
         addKey(r1,"⌫");
         LinearLayout r2=rangee();
         addKey(r2,"Tab");
-        for(int i=0;i<d.rangeeQ.length;i++)addChar(r2,d.rangeeQ[i],Disposition.RANGEE_Q[i]);
+        for(int i=0;i<d.rangeeQ.length;i++)addChar(r2,d.rangeeQ[i],Disposition.RANGEE_Q[i],Niveaux.maj(d,1,i),Niveaux.altgr(d,1,i));
         LinearLayout r3=rangee();
         addKey(r3,"Caps");
-        for(int i=0;i<d.rangeeA.length;i++)addChar(r3,d.rangeeA[i],Disposition.RANGEE_A[i]);
+        for(int i=0;i<d.rangeeA.length;i++)addChar(r3,d.rangeeA[i],Disposition.RANGEE_A[i],Niveaux.maj(d,2,i),Niveaux.altgr(d,2,i));
         addKey(r3,"↵");
         LinearLayout r4=rangee();
         addKey(r4,"⇧");
-        for(int i=0;i<d.rangeeZ.length;i++)addChar(r4,d.rangeeZ[i],Disposition.RANGEE_Z[i]);
+        for(int i=0;i<d.rangeeZ.length;i++)addChar(r4,d.rangeeZ[i],Disposition.RANGEE_Z[i],Niveaux.maj(d,3,i),Niveaux.altgr(d,3,i));
         addKey(r4,"⇧");
         LinearLayout r5=rangee();
         for(String label:new String[]{"Ctrl","Win","Alt","Espace","AltGr","←","↑","↓","→"})addKey(r5,label);
@@ -364,6 +451,7 @@ final class PcKeyboardOverlay implements Clavier {
     }
     @Override public void hide() {
         releaseModifiers();
+        cacherBulle();
         if(board.getParent()!=null){savePosition();parent.removeView(board);}
     }
 }

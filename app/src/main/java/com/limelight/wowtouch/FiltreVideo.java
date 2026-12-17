@@ -209,6 +209,7 @@ public final class FiltreVideo {
             "uniform float uGrain;\n" +
             "uniform float uVibrance, uSaturation, uContraste, uLumiere, uGamma, uChaleur, uNettete, uVignette, uLissage, uLignes, uContours;\n" +
             "uniform float uMagie;\n" +
+            "uniform float uClarte;\n" +
             "uniform sampler2D uMoy;\n" +
             "uniform sampler2D uEclat;\n" +
             "uniform float uBiais;\n" +
@@ -283,7 +284,7 @@ public final class FiltreVideo {
             "    float lf = (dot(T(vec2(2.0, 0.0)), LUMA) + dot(T(vec2(-2.0, 0.0)), LUMA) + dot(T(vec2(0.0, 2.0)), LUMA)\n" +
             "      + dot(T(vec2(0.0, -2.0)), LUMA)) * 0.25;\n" +
             "    float det = clamp(l0 - lb, -0.08, 0.08) * 0.75 + clamp(l0 - lf, -0.05, 0.05) * 0.45;\n" +
-            "    c += det * (1.0 - plat) * uMagie * (0.5 + 0.5 * mil);\n" +
+            "    c += det * (1.0 - plat) * uMagie * uClarte * (0.5 + 0.5 * mil);\n" +
             "    float moy = texture2D(uMoy, vec2(0.5), 12.0).r;\n" +
             "    float gain = pow(clamp(0.32 / max(moy, 0.02), 1.0, 1.8), 0.6);\n" +
             "    float lc = dot(c, LUMA);\n" +
@@ -468,7 +469,7 @@ public final class FiltreVideo {
     private java.util.List<ReseauIA.Passe> reseauLourd, reseauLeger;
     // 1.3.2 : clarté et exposition automatique (Divin, IA). La lumière moyenne vient d'une petite image 128×64.
     private volatile float magie;
-    private int programmeMoy, aPosMoy, aTexMoy, uTexMatMoy, imageMoy, tamponMoy, uMagie, uMoy;
+    private int programmeMoy, aPosMoy, aTexMoy, uTexMatMoy, imageMoy, tamponMoy, uMagie, uMoy, uClarte;
     private boolean moyPrete;
     // 1.1.6 : mode frais. Toutes les 2 s on regarde la chaleur selon Android. Tiède : 60 images/s au plus à l'écran et
     // halo / exposition mesurés une image sur deux. Chaud : en plus, sans halo ni clarté (couleurs gardées).
@@ -620,6 +621,7 @@ public final class FiltreVideo {
                 "uVignette", "uLissage", "uLignes", "uContours"};
         for (int i = 0; i < noms.length; i++) uReglages[i] = GLES20.glGetUniformLocation(programme, noms[i]);
         uMagie = GLES20.glGetUniformLocation(programme, "uMagie");
+        uClarte = GLES20.glGetUniformLocation(programme, "uClarte");
         uMoy = GLES20.glGetUniformLocation(programme, "uMoy");
         uEclat = GLES20.glGetUniformLocation(programme, "uEclat");
         uBiais = GLES20.glGetUniformLocation(programme, "uBiais");
@@ -704,8 +706,17 @@ public final class FiltreVideo {
             // Le grain final se met à la dernière passe (ici sans agrandissement, sinon après la Super Résolution).
             GLES20.glUniform1f(uGrain, sr ? (tampon16 ? 0f : 1f / 255f) : pasCouleur);
             float[] r = reglages;
-            for (int i = 0; i < uReglages.length; i++) GLES20.glUniform1f(uReglages[i], r[i]);
+            // 1.1.16 : avant le réseau de neurones, l'image est en demi-définition : la netteté, le lissage et la
+            // clarté y faisaient des contours épais, des aplats et des halos que l'IA grossissait ensuite (aspect
+            // « peinture »). Le réseau reçoit maintenant une image propre : pas de netteté ni de clarté, lissage léger.
+            for (int i = 0; i < uReglages.length; i++) {
+                float v = r[i];
+                if (ia && i == 6) v = 0f;
+                if (ia && i == 8) v *= .35f;
+                GLES20.glUniform1f(uReglages[i], v);
+            }
             GLES20.glUniform1f(uMagie, m);
+            GLES20.glUniform1f(uClarte, ia ? 0f : 1f);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, imageMoy);
             GLES20.glUniform1i(uMoy, 1);

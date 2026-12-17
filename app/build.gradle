@@ -11,8 +11,8 @@ android {
         minSdk 26
         targetSdk 36
 
-        versionName "1.1.15"
-        versionCode = 348
+        versionName "1.1.16"
+        versionCode = 349
 
         // Generate native debug symbols to allow Google Play to symbolicate our native crashes
         ndk.debugSymbolLevel = 'FULL'
@@ -55,7 +55,7 @@ android {
             buildConfigField "boolean", "ROOT_BUILD", "false"
         }
 
-        // StreamTouch publié sur GitHub : son propre identifiant et sa propre numérotation (1.0.0).
+        // StreamTouch publiÃ© sur GitHub : son propre identifiant et sa propre numÃ©rotation (1.0.0).
         publique {
             externalNativeBuild {
                 ndkBuild {
@@ -65,8 +65,8 @@ android {
 
             applicationId "org.rappace.streamtouch"
             dimension "root"
-            versionName "1.1.15"
-            versionCode 389
+            versionName "1.1.16"
+            versionCode 390
             buildConfigField "boolean", "ROOT_BUILD", "false"
         }
     }
@@ -77,7 +77,7 @@ android {
         }
     }
 
-    // La clé de publication reste hors du dépôt : keystore.properties (ignoré par git) dit où elle est.
+    // La clÃ© de publication reste hors du dÃ©pÃ´t : keystore.properties (ignorÃ© par git) dit oÃ¹ elle est.
     def proprietesCle = rootProject.file('keystore.properties')
     signingConfigs {
         if (proprietesCle.exists()) {
@@ -162,8 +162,8 @@ android {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
-        // Version publiée de StreamTouch : comme release, mais l'identifiant est déjà le nôtre
-        // (org.rappace.streamtouch), donc pas de suffixe, et signée avec la clé de publication.
+        // Version publiÃ©e de StreamTouch : comme release, mais l'identifiant est dÃ©jÃ  le nÃ´tre
+        // (org.rappace.streamtouch), donc pas de suffixe, et signÃ©e avec la clÃ© de publication.
         publication {
             initWith release
             applicationIdSuffix ""
