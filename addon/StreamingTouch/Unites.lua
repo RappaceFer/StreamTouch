@@ -250,20 +250,49 @@ function U.Fond()
 end
 -- 4.9.2 : opacité du style Transparent (de 15 à 70 %, 50 % par défaut).
 function U.Opacite()
-    return math.max(.1, math.min(1, tonumber(U.Config().opacite) or .5))
+    local op = math.max(.1, math.min(1, tonumber(U.Config().opacite) or .5))
+    -- 4.10.2 : en combat, les cadres transparents redeviennent bien visibles (sauf si on le coupe).
+    if U.inCombat and U.Config().combatPlein ~= false then op = math.max(op, .85) end
+    return op
 end
 function U.PaintHealth(f)
     local r, g, b = HealthColor(f)
     local clear = U.Fond() == "transparent"
     local op = clear and U.Opacite() or 1
+    -- 4.10.2 : la transparence touche le fond, pas la partie colorée : on voit toujours la vie bouger.
+    local fill = clear and math.max(.7, op) or 1
     if U.Config().inverse then
-        -- Inversé : la vie restante devient presque invisible en transparent, la vie perdue garde sa couleur.
-        f.hp:SetStatusBarColor(.13, .13, .14, clear and op * .5 or 1)
-        f.hp.bg:SetColorTexture(r, g, b, op)
+        -- Inversé : la vie restante discrète, la vie perdue en couleur bien visible.
+        f.hp:SetStatusBarColor(.13, .13, .14, clear and math.max(.25, op * .5) or 1)
+        f.hp.bg:SetColorTexture(r, g, b, fill)
     else
-        f.hp:SetStatusBarColor(r, g, b, op)
+        f.hp:SetStatusBarColor(r, g, b, fill)
         f.hp.bg:SetColorTexture(0, 0, 0, clear and op * .25 or .55)
     end
+end
+-- 4.10.2 : entrée et sortie de combat : seulement des couleurs (permis en combat).
+function U.CombatLook()
+    if U.Fond() ~= "transparent" then return end
+    local op = U.Opacite()
+    for _, f in ipairs(U.frames or {}) do
+        pcall(U.PaintHealth, f)
+        pcall(f.back.SetVertexColor, f.back, .03, .035, .05, op * .3)
+        pcall(f.pp.SetAlpha, f.pp, math.min(1, op + .15))
+        pcall(f.edge.SetAlpha, f.edge, math.min(1, op + .3))
+    end
+    if U.xp and U.xp:IsShown() then
+        pcall(U.xp.back.SetVertexColor, U.xp.back, .03, .035, .05, op * .3)
+        pcall(U.xp.edge.SetAlpha, U.xp.edge, math.min(1, op + .3))
+    end
+end
+do
+    local e = CreateFrame("Frame")
+    e:RegisterEvent("PLAYER_REGEN_DISABLED")
+    e:RegisterEvent("PLAYER_REGEN_ENABLED")
+    e:SetScript("OnEvent", function(_, ev)
+        U.inCombat = ev == "PLAYER_REGEN_DISABLED"
+        pcall(U.CombatLook)
+    end)
 end
 function U.Portrait(f)
     if not (U.Config().portrait and f.port:IsShown()) then return end
