@@ -132,7 +132,9 @@ function M.Build()
     -- Toucher le nom de la zone : la carte du monde.
     -- 4.10.6 : bouton sûr (macro) : ouvrir la carte depuis notre code la « contaminait ».
     h.zoneButton = CreateFrame("Button", "StreamingTouchCarteZone", UIParent, "SecureActionButtonTemplate")
-    h.zoneButton:SetAllPoints(h.zone)
+    -- 4.1.1 : un bouton protégé ne peut pas s'accrocher à un texte : accroché au cadre, sous la carte.
+    h.zoneButton:SetPoint("TOP", h, "BOTTOM", 0, -2)
+    h.zoneButton:SetSize(170, 36)
     h.zoneButton:SetFrameStrata(h.info:GetFrameStrata())
     h.zoneButton:SetFrameLevel(h.info:GetFrameLevel() + 5)
     h.zoneButton:RegisterForClicks("AnyUp")

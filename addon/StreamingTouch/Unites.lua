@@ -257,7 +257,7 @@ local function ClassColor(unit)
 end
 local function HealthColor(f)
     local mode = U.Config().color
-    if mode == "green" then return .2, .75, .25 end
+    if mode == "green" or not f.unit then return .2, .75, .25 end
     local tapped = false
     pcall(function() tapped = UnitIsTapDenied(f.unit) == true end)
     if tapped then return .5, .5, .5 end

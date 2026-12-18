@@ -2741,7 +2741,7 @@ function R.Layout()
     if ring.deco then
         for _, t in ipairs({ring.edge, ring.plate, ring.edge2, ring.inner}) do t:Hide() end
     end
-    ring.edit:Hide()
+    if ring.edit then ring.edit:Hide() end
     local keyless = fixed and R.arrows ~= nil
     local layout = cfg.layout
     local mobile = fixed and (layout == nil or layout == "joystick" or layout == "mobile" or layout == "arc")

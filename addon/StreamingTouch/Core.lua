@@ -179,7 +179,7 @@ local function Alpha(c, a) return {c[1], c[2], c[3], a} end
 function ST.Theme()
     local db = StreamingTouchDB
     local base = ST.THEMES[db and db.theme or "velours"] or ST.THEMES.velours
-    local U = addon.unites
+    local U = ST.unites
     local fond = "dore"
     if U and U.Fond then local ok, v = pcall(U.Fond) if ok and v then fond = v end end
     if fond == "dore" then return base end
@@ -602,9 +602,9 @@ local function Placer()
         local x, y = GetCursorPosition()
         local scale = UIParent:GetEffectiveScale()
         local spot = {x = x / scale, y = y / scale}
-        if addon.CollerPoint then spot.x, spot.y = addon.CollerPoint(spot.x, spot.y) end -- 4.1.0 : grille
+        if ST.CollerPoint then spot.x, spot.y = ST.CollerPoint(spot.x, spot.y) end -- 4.1.0 : grille
         self:Hide()
-        if addon.Grille then pcall(addon.Grille, false) end
+        if ST.Grille then pcall(ST.Grille, false) end
         if self.stMode == "big" then
             DB().bigPos = spot
             ST.SetChatBig(true)
@@ -614,7 +614,7 @@ local function Placer()
         end
     end)
     tinsert(UISpecialFrames, "StreamingTouchChatPlacer")
-    placer:HookScript("OnHide", function() if addon.Grille then pcall(addon.Grille, false) end end)
+    placer:HookScript("OnHide", function() if ST.Grille then pcall(ST.Grille, false) end end)
     placer:Hide()
     return placer
 end
@@ -627,7 +627,7 @@ SlashCmdList.STREAMINGTOUCHCHAT = function(arg)
     p.text:SetText("Touche l'écran là où tu veux le coin haut gauche " .. (p.stMode and "du grand chat" or "du chat")
         .. ".\nÉchap pour annuler.")
     p:Show()
-    if addon.unites and addon.unites.ShowGrid then pcall(addon.unites.ShowGrid, true) end
+    if ST.unites and ST.unites.ShowGrid then pcall(ST.unites.ShowGrid, true) end
 end
 
 -- Après un réglage : le chat reprend sa place.

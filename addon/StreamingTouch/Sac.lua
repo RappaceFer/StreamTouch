@@ -551,7 +551,7 @@ function W:Refresh()
 end
 function W:Money()
     local f = self.frame
-    if f and GetMoney and self.kind ~= "bank" then
+    if f and f.money and GetMoney and self.kind ~= "bank" then
         local m = GetMoney()
         if GetCoinTextureString then f.money:SetText(GetCoinTextureString(m)) else f.money:SetText(math.floor(m / 10000) .. " po") end
     end
