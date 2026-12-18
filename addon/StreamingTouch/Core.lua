@@ -770,13 +770,17 @@ do
     end)
 end
 
--- 4.9.1 : enquête sur l'erreur de la carte (SetPassThroughButtons) : le jeu note dans Logs\taint.log
--- quelle ligne de quel addon a « contaminé » la carte. À retirer une fois la cause trouvée.
+-- 4.0.2 : l'enquête sur l'erreur de la carte est finie (cause : la carte ouverte par notre code, corrigé
+-- en 4.10.6). Le journal du jeu (taintLog), allumé pour l'enquête, est éteint.
 do
     local f = CreateFrame("Frame")
     f:RegisterEvent("PLAYER_LOGIN")
     f:SetScript("OnEvent", function()
+        local get = (C_CVar and C_CVar.GetCVar) or GetCVar
         local set = (C_CVar and C_CVar.SetCVar) or SetCVar
-        if set then pcall(set, "taintLog", "1") end
+        if get and set then
+            local ok, v = pcall(get, "taintLog")
+            if ok and v and v ~= "0" then pcall(set, "taintLog", "0") end
+        end
     end)
 end
