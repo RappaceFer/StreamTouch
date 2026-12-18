@@ -170,9 +170,48 @@ ST.THEMES = {
         veil = 0, rimSoft = 0, rimThin = 16, shadow = 0, gloss = 0,
     },
 }
+-- 4.1.0 : thème complet. Le style choisi pour les cadres (Doré, Pixel, Transparent) habille aussi l'arc de
+-- sorts, le menu rond, la barre Divers et les sacs. Doré = le thème d'origine ; Pixel = bords noirs fins, sans
+-- reflets ; Transparent = fonds légers (selon l'opacité choisie), bords discrets. La fenêtre des réglages garde
+-- son fond plein (lisible).
+local themeCache = {}
+local function Alpha(c, a) return {c[1], c[2], c[3], a} end
 function ST.Theme()
     local db = StreamingTouchDB
-    return ST.THEMES[db and db.theme or "velours"] or ST.THEMES.velours
+    local base = ST.THEMES[db and db.theme or "velours"] or ST.THEMES.velours
+    local U = addon.unites
+    local fond = "dore"
+    if U and U.Fond then local ok, v = pcall(U.Fond) if ok and v then fond = v end end
+    if fond == "dore" then return base end
+    local op = 1
+    if fond == "transparent" and U.Config then
+        op = math.max(.1, math.min(1, tonumber(U.Config().opacite) or .5))
+    end
+    local key = (base.name or "?") .. fond .. math.floor(op * 100 + .5)
+    if themeCache[key] then return themeCache[key] end
+    local t = {}
+    for k, v in pairs(base) do t[k] = v end
+    if fond == "pixel" then
+        t.edge, t.panelEdge, t.ringEdge = {0, 0, 0, .95}, {0, 0, 0, 1}, {0, 0, 0, 1}
+        t.ringEdge2 = {0, 0, 0, 0}
+        t.rimSoft, t.shadow, t.gloss = 0, 0, 0
+        t.barre, t.barreEdge = base.panel, {0, 0, 0, 1}
+    else
+        t.barre = Alpha(base.panel, math.max(.15, op * .8))
+        t.barreEdge = Alpha(base.panelEdge, .3)
+        local a = math.max(.2, op)
+        t.fill = Alpha(base.fill, base.fill[4] * a)
+        t.head = Alpha(base.head, base.head[4] * math.max(.3, op))
+        t.ringPlate = Alpha(base.ringPlate, math.max(.15, base.ringPlate[4] * op))
+        t.ringInner = Alpha(base.ringInner, math.max(.2, base.ringInner[4] * a))
+        t.ringEdge = Alpha(base.ringEdge, .35)
+        t.ringEdge2 = Alpha(base.ringEdge2, 0)
+        t.edge = Alpha(base.edge, .4)
+        t.veil, t.shadow, t.gloss = 0, 0, 0
+    end
+    t.fond = fond
+    themeCache[key] = t
+    return t
 end
 -- Couleur d'un réglage du thème : r, g, b, a.
 function ST.TC(key)
@@ -563,7 +602,9 @@ local function Placer()
         local x, y = GetCursorPosition()
         local scale = UIParent:GetEffectiveScale()
         local spot = {x = x / scale, y = y / scale}
+        if addon.CollerPoint then spot.x, spot.y = addon.CollerPoint(spot.x, spot.y) end -- 4.1.0 : grille
         self:Hide()
+        if addon.Grille then pcall(addon.Grille, false) end
         if self.stMode == "big" then
             DB().bigPos = spot
             ST.SetChatBig(true)
@@ -573,6 +614,7 @@ local function Placer()
         end
     end)
     tinsert(UISpecialFrames, "StreamingTouchChatPlacer")
+    placer:HookScript("OnHide", function() if addon.Grille then pcall(addon.Grille, false) end end)
     placer:Hide()
     return placer
 end
@@ -585,6 +627,7 @@ SlashCmdList.STREAMINGTOUCHCHAT = function(arg)
     p.text:SetText("Touche l'écran là où tu veux le coin haut gauche " .. (p.stMode and "du grand chat" or "du chat")
         .. ".\nÉchap pour annuler.")
     p:Show()
+    if addon.unites and addon.unites.ShowGrid then pcall(addon.unites.ShowGrid, true) end
 end
 
 -- Après un réglage : le chat reprend sa place.

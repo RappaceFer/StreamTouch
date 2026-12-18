@@ -1800,6 +1800,7 @@ function R.Build()
         self:SetAttribute("swallow", true)
         ring:Hide()
         self:StartMoving()
+        if addon.Grille then pcall(addon.Grille, true) end
     end)
     main:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
@@ -1808,7 +1809,12 @@ function R.Build()
         self:SetUserPlaced(false)
         local scale = self:GetEffectiveScale() / UIParent:GetEffectiveScale()
         local x, y = self:GetCenter()
-        if x then R.cfg.pos = {x = x * scale, y = y * scale} end
+        if addon.Grille then pcall(addon.Grille, false) end
+        if x then
+            local nx, ny = x * scale, y * scale
+            if addon.Coller then nx, ny = addon.Coller(self, nx, ny) end -- 4.1.0 : aimant au lâcher
+            R.cfg.pos = {x = nx, y = ny}
+        end
         R.PlaceKey()
         R.PlaceRing()
         if R.cfg.open == "fixed" then ring:Show() end
@@ -2342,6 +2348,7 @@ end
 
 function R.PlaceKey()
     local main, cfg = R.main, R.cfg
+    if addon.Aimant then addon.Aimant(main) end
     local scale = main:GetEffectiveScale() / UIParent:GetEffectiveScale()
     if R.layoutKind == "joystick" and cfg.open == "fixed" then
         local gx, gy = R.StickGuess()
@@ -3819,7 +3826,9 @@ function R.StartMove(done)
             local s = UIParent:GetEffectiveScale()
             local x, y = GetCursorPosition()
             local w, h = UIParent:GetWidth(), UIParent:GetHeight()
-            R.cfg.pos = {x = math.max(0, math.min(w, g[3] + x / s - g[1])), y = math.max(0, math.min(h, g[4] + y / s - g[2]))}
+            local nx, ny = math.max(0, math.min(w, g[3] + x / s - g[1])), math.max(0, math.min(h, g[4] + y / s - g[2]))
+            if addon.Coller then nx, ny = addon.Coller(R.main, nx, ny) end -- 4.1.0 : grille et aimant
+            R.cfg.pos = {x = nx, y = ny}
             R.PlaceKey()
             R.PlaceRing()
         end)
@@ -3829,6 +3838,7 @@ function R.StartMove(done)
     f.grab = nil
     f.done = done
     f:Show()
+    if addon.Grille then addon.Grille(true) end
 end
 
 function R.EndMove(keep)
@@ -3836,6 +3846,7 @@ function R.EndMove(keep)
     if not f then return end
     f.grab = nil
     f:Hide()
+    if addon.Grille then addon.Grille(false) end
     if not keep then R.cfg.pos = f.before or nil end
     if not InCombatLockdown() then R.Layout() end
     if keep then Say("arc de sorts déplacé.") end

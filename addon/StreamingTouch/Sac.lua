@@ -139,6 +139,26 @@ local function QualityColor(q)
     end
 end
 
+-- 4.1.0 : les couleurs du verre selon le style des cadres.
+function K.Peindre(f)
+    if not f then return end
+    local U = addon.unites
+    local fond = U and U.Fond and U.Fond() or "dore"
+    local op = (U and U.Config and math.max(.1, math.min(1, tonumber(U.Config().opacite) or .5))) or 1
+    local sh, ed, bk, hd = GLASS.shadow, GLASS.edge, GLASS.back, GLASS.head
+    if fond == "pixel" then
+        sh, ed, bk, hd = {0, 0, 0, 0}, {0, 0, 0, 1}, {.03, .035, .05, .92}, {.08, .09, .12, .9}
+    elseif fond == "transparent" then
+        -- Le fond s'efface, mais pas trop : les objets du sac doivent rester lisibles.
+        local a = math.max(.3, op)
+        sh, ed, bk, hd = {0, 0, 0, 0}, {ed[1], ed[2], ed[3], .3}, {bk[1], bk[2], bk[3], .9 * a}, {hd[1], hd[2], hd[3], .75 * a}
+    end
+    if f.gShadow then f.gShadow:SetColor(unpack(sh)) end
+    if f.gEdge then f.gEdge:SetColor(unpack(ed)) end
+    if f.gBack then f.gBack:SetColor(unpack(bk)) end
+    if f.gHead then f.gHead:SetColor(unpack(hd)) end
+end
+
 -- ===== Une fenêtre (le sac, ou la banque) =========================================================
 local W = {}
 W.__index = W
@@ -299,9 +319,12 @@ function W:Build()
     f:SetMovable(true)
     f:SetClampedToScreen(true)
     f:Hide()
-    RoundBox(f, "BACKGROUND", -8, 26, -6):SetColor(unpack(GLASS.shadow))
-    RoundBox(f, "BACKGROUND", -7, 22, 0):SetColor(unpack(GLASS.edge))
-    RoundBox(f, "BACKGROUND", -6, 20.5, 1.5):SetColor(unpack(GLASS.back))
+    -- 4.1.0 : gardés pour être repeints selon le style des cadres (Doré, Pixel, Transparent).
+    f.gShadow = RoundBox(f, "BACKGROUND", -8, 26, -6)
+    f.gEdge = RoundBox(f, "BACKGROUND", -7, 22, 0)
+    f.gBack = RoundBox(f, "BACKGROUND", -6, 20.5, 1.5)
+    K.Peindre(f)
+    f:HookScript("OnShow", function(self) K.Peindre(self) end)
 
     -- Bandeau : titre, place libre, or. On le glisse pour déplacer la fenêtre.
     local head = CreateFrame("Frame", nil, f)
@@ -311,21 +334,36 @@ function W:Build()
     head:EnableMouse(true)
     head:RegisterForDrag("LeftButton")
     local win = self
-    local function DragStart() if not InCombatLockdown() then f:StartMoving() end end
+    local function DragStart()
+        if InCombatLockdown() then return end
+        f:StartMoving()
+        if addon.Grille then pcall(addon.Grille, true) end
+    end
     local function DragStop()
         f:StopMovingOrSizing()
         f:SetUserPlaced(false)
+        if addon.Grille then pcall(addon.Grille, false) end
         local x, y = f:GetCenter()
+        -- 4.1.0 : aimant au lâcher (en points de l'écran, puis remis dans l'échelle du sac).
+        if x and addon.Coller then
+            local k = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            local sx, sy = addon.Coller(f, x * k, y * k)
+            x, y = sx / k, sy / k
+            f:ClearAllPoints()
+            f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+        end
         local key = bank and "banquePos" or (K.bankOpen and "sacBanquePos" or "sacPos")
         if x then DB()[key] = {x = x, y = y} end
         win.moved = true
     end
+    if addon.Aimant then addon.Aimant(f) end
     head:SetScript("OnDragStart", DragStart)
     head:SetScript("OnDragStop", DragStop)
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", DragStart)
     f:SetScript("OnDragStop", DragStop)
-    RoundBox(head, "BACKGROUND", 0, 16, 0):SetColor(unpack(GLASS.head))
+    f.gHead = RoundBox(head, "BACKGROUND", 0, 16, 0)
+    K.Peindre(f)
     local logo = head:CreateTexture(nil, "ARTWORK")
     logo:SetTexture(bank and "Interface\\Icons\\INV_Misc_Bag_10_Blue" or "Interface\\Icons\\INV_Misc_Bag_08")
     logo:SetSize(36, 36)

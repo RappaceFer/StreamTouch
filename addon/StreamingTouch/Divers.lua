@@ -447,6 +447,7 @@ function Q.PlacePos()
     if not f or InCombatLockdown() then return end
     local scale = f:GetScale() or 1
     local x, y = Q.Pos()
+    if addon.Aimant then addon.Aimant(f) end
     f:ClearAllPoints()
     f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / scale, y / scale)
 end
@@ -575,6 +576,12 @@ function Q.Layout()
         plate.fill = RoundBox(plate, "BACKGROUND", -5, 14.5, 1.5)
         plate.fill:SetColor(TC("panel"))
         Q.plate = plate
+    end
+    -- 4.1.0 : la plaque suit le style des cadres (Doré, Pixel, Transparent).
+    do
+        local th, TC = addon.Theme(), addon.TC
+        Q.plate.edge:SetColor(TC(th.barreEdge and "barreEdge" or "panelEdge"))
+        Q.plate.fill:SetColor(TC(th.barre and "barre" or "panel"))
     end
     if c.shape == "ligne" and n > 0 then
         local lo, hi = 0, 0
@@ -900,7 +907,9 @@ function Q.StartMove(done)
             local s = UIParent:GetEffectiveScale()
             local x, y = GetCursorPosition()
             local w, h = UIParent:GetWidth(), UIParent:GetHeight()
-            Q.Config().pos = {x = math.max(0, math.min(w, g[3] + x / s - g[1])), y = math.max(0, math.min(h, g[4] + y / s - g[2]))}
+            local nx, ny = math.max(0, math.min(w, g[3] + x / s - g[1])), math.max(0, math.min(h, g[4] + y / s - g[2]))
+            if addon.Coller then nx, ny = addon.Coller(Q.frame, nx, ny) end -- 4.1.0 : grille et aimant
+            Q.Config().pos = {x = nx, y = ny}
             Q.PlacePos()
         end)
     end
@@ -909,12 +918,14 @@ function Q.StartMove(done)
     m.grab, m.done = nil, done
     Q.frame:Show()
     m:Show()
+    if addon.Grille then addon.Grille(true) end
 end
 function Q.EndMove(keep)
     local m = Q.mover
     if not m then return end
     m.grab = nil
     m:Hide()
+    if addon.Grille then addon.Grille(false) end
     if not keep then Q.Config().pos = m.before or nil end
     Q.Layout()
     if keep then Say("petite barre déplacée.") end

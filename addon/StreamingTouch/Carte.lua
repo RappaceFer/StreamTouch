@@ -287,6 +287,7 @@ function M.Place()
     local h = M.holder
     if not h then return end
     local x, y = M.Pos()
+    if addon.Aimant then addon.Aimant(h) end
     h:ClearAllPoints()
     h:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
 end
@@ -425,18 +426,22 @@ function M.StartMove(done)
             if not g then return end
             local s = UIParent:GetEffectiveScale()
             local x, y = GetCursorPosition()
-            M.Config().pos = {x = g[3] + x / s - g[1], y = g[4] + y / s - g[2], w = UIParent:GetWidth(), h = UIParent:GetHeight()}
+            local nx, ny = g[3] + x / s - g[1], g[4] + y / s - g[2]
+            if addon.Coller and M.holder then nx, ny = addon.Coller(M.holder, nx, ny) end -- 4.1.0 : grille et aimant
+            M.Config().pos = {x = nx, y = ny, w = UIParent:GetWidth(), h = UIParent:GetHeight()}
             M.Place()
         end)
     end
     m.done = done
     m:Show()
+    if addon.Grille then addon.Grille(true) end
 end
 function M.EndMove()
     local m = M.mover
     if not m then return end
     m.grab = nil
     m:Hide()
+    if addon.Grille then addon.Grille(false) end
     Say("mini-carte placée.")
     if m.done then m.done() end
 end

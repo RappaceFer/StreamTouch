@@ -35,6 +35,8 @@ function U.Config()
     for _, d in ipairs(U.UNITS) do
         if type(c.units[d.key]) ~= "table" then c.units[d.key] = {} end
     end
+    -- 4.1.0 : groupe et raid (Groupe.lua).
+    for _, k in ipairs({"party", "raid"}) do if type(c.units[k]) ~= "table" then c.units[k] = {} end end
     return c
 end
 function U.On() return U.Config().on and true or false end
@@ -89,8 +91,8 @@ local function Percent(unit, power)
     if ok and v ~= nil then return v end
     return nil
 end
-local function Fill(fs, unit, cur, max, power)
-    local mode = U.Config().text or "both"
+local function Fill(fs, unit, cur, max, power, forced)
+    local mode = forced or U.Config().text or "both"
     if mode == "none" then fs:SetText("") return end
     local pct = Percent(unit, power)
     if pct == nil and not Secret(cur) and not Secret(max) and max and max > 0 then pct = cur / max * 100 end
@@ -106,16 +108,24 @@ local function Fill(fs, unit, cur, max, power)
 end
 
 -- ===== Un cadre ==================================================================================
-function U.Build(d)
-    if U.byKey[d.key].frame then return U.byKey[d.key].frame end
-    local f = CreateFrame("Button", "StreamingTouchUnite_" .. d.key, UIParent, "SecureUnitButtonTemplate")
-    d.frame = f
-    f.key, f.unit, f.def = d.key, d.unit, d
-    f:SetAttribute("unit", d.unit)
-    f:SetAttribute("*type1", "target")
-    f:SetAttribute("*type2", "togglemenu")
-    f:RegisterForClicks("AnyUp")
-    f:SetFrameStrata("LOW")
+-- 4.1.0 : f0 = un cadre déjà créé par l'en-tête de groupe ou de raid du jeu (Groupe.lua) : on l'habille
+-- comme les autres ; c'est l'en-tête qui choisit son joueur, le montre et le cache.
+U.groupFrames = U.groupFrames or {}
+function U.Build(d, f0)
+    if not f0 and U.byKey[d.key].frame then return U.byKey[d.key].frame end
+    local f = f0 or CreateFrame("Button", "StreamingTouchUnite_" .. d.key, UIParent, "SecureUnitButtonTemplate")
+    if f0 then
+        f.groupe = true
+        f.key, f.unit, f.def = d.key, f0:GetAttribute("unit"), d
+    else
+        d.frame = f
+        f.key, f.unit, f.def = d.key, d.unit, d
+        f:SetAttribute("unit", d.unit)
+        f:SetAttribute("*type1", "target")
+        f:SetAttribute("*type2", "togglemenu")
+        f:RegisterForClicks("AnyUp")
+        f:SetFrameStrata("LOW")
+    end
     -- Fond et bordure.
     f.back = f:CreateTexture(nil, "BACKGROUND", nil, -2)
     f.back:SetTexture(WHITE)
@@ -197,6 +207,10 @@ function U.Build(d)
     f.sel:SetBlendMode("ADD")
     f.sel:Hide()
     f:SetScript("OnShow", function(self) pcall(U.Full, self) end)
+    if f0 then
+        U.groupFrames[#U.groupFrames + 1] = f
+        return f
+    end
     RegisterUnitWatch(f)
     U.frames[#U.frames + 1] = f
     return f
@@ -283,11 +297,13 @@ end
 function U.CombatLook()
     if U.Fond() ~= "transparent" then return end
     local op = U.Opacite()
-    for _, f in ipairs(U.frames or {}) do
-        pcall(U.PaintHealth, f)
-        pcall(f.back.SetVertexColor, f.back, .03, .035, .05, op * .3)
-        pcall(f.pp.SetAlpha, f.pp, math.min(1, op + .15))
-        pcall(f.edge.SetAlpha, f.edge, math.min(1, op + .3))
+    for _, list in ipairs({U.frames or {}, U.groupFrames or {}}) do
+        for _, f in ipairs(list) do
+            pcall(U.PaintHealth, f)
+            pcall(f.back.SetVertexColor, f.back, .03, .035, .05, op * .3)
+            pcall(f.pp.SetAlpha, f.pp, math.min(1, op + .15))
+            pcall(f.edge.SetAlpha, f.edge, math.min(1, op + .3))
+        end
     end
     if U.xp and U.xp:IsShown() then
         pcall(U.xp.back.SetVertexColor, U.xp.back, .03, .035, .05, op * .3)
@@ -365,7 +381,7 @@ function U.Health(f)
         f.status:SetText(off and "Déconnecté" or ghost and "Fantôme" or "Mort")
     else
         f.status:SetText("")
-        Fill(f.hpText, unit, cur, max, false)
+        Fill(f.hpText, unit, cur, max, false, f.key == "raid" and (UC("raid").texte or "none") or nil)
     end
 end
 function U.Power(f)
@@ -402,7 +418,7 @@ function U.Full(f)
         f.level:SetTextColor(r, g, b)
     end
     -- 4.8.4 : pas de niveau sur la cible de la cible (sauf si on le demande).
-    local showLv = cfg.level ~= false and (f.key ~= "targettarget" or cfg.level == true)
+    local showLv = cfg.level ~= false and (f.key ~= "targettarget" and f.key ~= "raid" or cfg.level == true)
     f.level:SetShown(showLv)
     -- Le nom se met juste après le niveau (ou au bord si le niveau est caché), et s'arrête avant
     -- la vie : un nom trop long est coupé au lieu de passer sous les chiffres.
@@ -446,6 +462,7 @@ function U.Full(f)
     pcall(U.Auras, f)
     if f.key == "player" then pcall(U.ClassPower) end
     if addon.JcJIcone and (f.key == "player" or f.key == "target") then pcall(addon.JcJIcone, f.unit, f) end
+    if f.groupe and U.GroupeExtra then pcall(U.GroupeExtra, f) end
 end
 
 -- Taille, bordure, texture, place.
@@ -455,7 +472,8 @@ function U.Style(f)
     local w = d.w * (tonumber(cfg.width) or 1)
     local h = d.h * (tonumber(cfg.height) or 1)
     f:SetSize(w, h)
-    f:SetScale(math.max(.5, math.min(2, tonumber(cfg.scale) or 1)))
+    -- 4.1.0 : groupe et raid : la taille se règle sur l'en-tête entier.
+    if not f.groupe then f:SetScale(math.max(.5, math.min(2, tonumber(cfg.scale) or 1))) end
     local fond = U.Fond()
     local gold, clear = fond == "dore", fond == "transparent"
     local op = clear and U.Opacite() or 1
@@ -504,7 +522,7 @@ function U.Style(f)
     f.ppEdge:SetShown(detach)
     f.pp:SetShown(power)
     -- Portrait : carré de la hauteur du cadre, à gauche.
-    local port = c.portrait == true and f.key ~= "targettarget" -- 4.9.3 : pas sur la cible de la cible
+    local port = c.portrait == true and f.key ~= "targettarget" and not f.groupe -- 4.9.3 : pas sur la cible de la cible
     f.port:SetSize(h, h)
     f.port:ClearAllPoints()
     f.port:SetPoint("TOPRIGHT", f, "TOPLEFT", gold and -6 or -3, 0)
@@ -515,11 +533,13 @@ function U.Style(f)
     local fs = math.max(9, math.min(16, math.floor(h * .3)))
     f.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", fs, "OUTLINE")
     f.hpText:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", math.max(9, fs - 1), "OUTLINE")
-    U.Place(f)
+    if not f.groupe then U.Place(f) end
     pcall(U.PlaceCast, f)
     pcall(U.Auras, f)
     -- Caché à la demande : plus surveillé (le joueur et les autres).
-    if cfg.off then
+    if f.groupe then
+        -- 4.1.0 : groupe et raid : l'en-tête du jeu montre et cache ces cadres lui-même.
+    elseif cfg.off then
         UnregisterUnitWatch(f)
         f:Hide()
     else
@@ -608,6 +628,7 @@ function U.ApplyAll()
     local tot = U.byKey.targettarget and U.byKey.targettarget.frame
     if tot then pcall(U.Place, tot) end
     if addon.PlacerJcJ then pcall(addon.PlacerJcJ) end
+    if U.GroupeApply then pcall(U.GroupeApply) end
 end
 
 -- La cible change : son cadre, celui de la cible de la cible, et le liseré de sélection.
@@ -818,9 +839,10 @@ local function Container(f, which, filter, max, size, where)
     cont:Show()
     -- Rangées : de gauche à droite, vers le haut (dessus) ou vers le bas (dessous), largeur du cadre.
     if FLOWDIR then
-        local up = where == "dessus"
-        pcall(cont.SetFlowLayoutAnchorPoint, cont, up and "BOTTOMLEFT" or "TOPLEFT")
-        pcall(cont.SetFlowLayoutGrowthDirection, cont, FLOWDIR.Right, up and FLOWDIR.Up or FLOWDIR.Down)
+        local up = where == "dessus" or where == "dedans"
+        local left = where == "dedans" and FLOWDIR.Left ~= nil -- 4.1.0 : dans le cadre, depuis la droite
+        pcall(cont.SetFlowLayoutAnchorPoint, cont, left and "BOTTOMRIGHT" or (up and "BOTTOMLEFT" or "TOPLEFT"))
+        pcall(cont.SetFlowLayoutGrowthDirection, cont, left and FLOWDIR.Left or FLOWDIR.Right, up and FLOWDIR.Up or FLOWDIR.Down)
         if FLOWAXIS then pcall(cont.SetFlowLayoutAxis, cont, FLOWAXIS.Horizontal) end
         pcall(cont.SetFlowLayoutPadding, cont, 0, 0, 0, 0)
         pcall(cont.SetFlowLayoutMaximumLineSize, cont, w)
@@ -936,6 +958,9 @@ function U.Auras(f)
     -- 4.8.2 : les améliorations collées au cadre, les affaiblissements au-delà (dessus comme dessous).
     for _, which in ipairs({"buffs", "debuffs"}) do
         local where = Where(f, which)
+        -- 4.1.0 : dans le cadre (raid) : petites icônes, trois au plus.
+        local size = where == "dedans" and math.max(10, math.floor((tonumber(f.def and f.def.h) or 36) * (tonumber(cfg.height) or 1) * .45)) or size
+        local max = where == "dedans" and math.min(max, 3) or max
         local c = f["c_" .. which]
         if where == "non" then
             if c then pcall(c.SetEnabled, c, false) c:Hide() end
@@ -969,7 +994,12 @@ function U.Auras(f)
                 elseif f.ench then
                     f.ench:Hide()
                 end
-                if where == "dessus" then
+                if where == "droite" then
+                    a:SetPoint("LEFT", f, "RIGHT", 4, 0)
+                elseif where == "dedans" then
+                    a:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -3, 3)
+                    pcall(c.SetFrameLevel, c, f:GetFrameLevel() + 8)
+                elseif where == "dessus" then
                     a:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, top)
                     top = top + hgt + 4
                 elseif below then
@@ -1395,7 +1425,32 @@ function U.Movables()
     local list = {}
     for _, f in ipairs(U.frames) do list[#list + 1] = f end
     if U.xp and U.xp:IsShown() then list[#list + 1] = U.xp end
+    for _, h in ipairs(U.holders or {}) do if U.On() and not UC(h.key).off then list[#list + 1] = h end end
     return list
+end
+-- 4.1.0 : tout ce qui se déplace dans l'addon (sacs, banque, Divers, arc, menu rond, mini-carte) s'inscrit ici :
+-- il sert de repère à l'aimant des autres, et profite lui-même de la grille et de l'aimant.
+addon.aimants = addon.aimants or {}
+function addon.Aimant(frame)
+    if not frame then return end
+    for _, f in ipairs(addon.aimants) do if f == frame then return end end
+    addon.aimants[#addon.aimants + 1] = frame
+end
+-- Les repères de l'aimant : nos cadres, la barre d'XP et tout ce qui est inscrit (s'il est affiché).
+function U.Cibles()
+    local list = U.Movables()
+    for _, f in ipairs(addon.aimants) do
+        local ok, shown = pcall(f.IsVisible, f)
+        if ok and shown then list[#list + 1] = f end
+    end
+    return list
+end
+-- Pour les autres modules : la grille (et ses boutons) pendant un déplacement, et la place collée.
+function addon.Grille(show) pcall(U.ShowGrid, show) pcall(U.GrilleOutils, show) end
+function addon.Coller(frame, x, y)
+    local ok, sx, sy = pcall(U.Snap, frame, x, y)
+    if ok and sx then return sx, sy end
+    return x, y
 end
 local function PosCfg(f) return f.key == "xp" and U.XC() or UC(f.key) end
 local function PlaceAny(f) if f.key == "xp" then U.XPPlace() else U.Place(f) end end
@@ -1417,7 +1472,7 @@ function U.Snap(f, x, y)
     if c.aimant ~= false then
         local W, H = UIParent:GetWidth(), UIParent:GetHeight()
         TryX(W / 2, 0) TryY(H / 2, 0)
-        for _, g in ipairs(U.Movables()) do
+        for _, g in ipairs(U.Cibles()) do
             if g ~= f and (g:IsShown() or (g.mover and g.mover:IsShown())) then
                 local gl, gb, gw, gh = Rect(g)
                 if gl then
@@ -1507,18 +1562,39 @@ function U.StartMove(done)
     end
     U.moveDone = done
     fin:Show()
-    -- 4.9.4 : grille, aimant et taille de la grille, à côté de « Terminé ».
+    U.GrilleOutils(true, fin)
+end
+function U.EndMove()
+    U.moving = nil
+    for _, f in ipairs(U.frames) do if f.mover then f.mover:Hide() end end
+    for _, f in ipairs(U.holders or {}) do if f.mover then f.mover:Hide() end end
+    if U.xp and U.xp.mover then U.xp.mover:Hide() end
+    if U.finish then U.finish:Hide() end
+    U.ShowGrid(false)
+    U.GrilleOutils(false)
+    local done = U.moveDone
+    U.moveDone = nil
+    if done then pcall(done) end
+end
+
+-- 4.9.4 / 4.1.0 : grille, aimant et taille des cases, pendant n'importe quel déplacement. À côté du bouton
+-- « Terminé » donné (ancre), sinon en haut de l'écran, sous les explications du déplacement.
+function U.GrilleOutils(show, ancre)
+    if not show then
+        if U.moveOpts then for _, b in pairs(U.moveOpts) do if type(b) == "table" then b:Hide() end end end
+        return
+    end
     if not U.moveOpts then
+        local o = {}
         local function Refresh()
             local c = U.Config()
-            U.moveOpts.grid.text:SetText(c.grille == false and "Grille : non" or "Grille : oui")
-            U.moveOpts.grid:Paint(c.grille ~= false)
-            U.moveOpts.mag.text:SetText(c.aimant == false and "Aimant : non" or "Aimant : oui")
-            U.moveOpts.mag:Paint(c.aimant ~= false)
-            U.moveOpts.size.text:SetText("Cases : " .. U.GridSize())
+            o.grid.text:SetText(c.grille == false and "Grille : non" or "Grille : oui")
+            o.grid:Paint(c.grille ~= false)
+            o.mag.text:SetText(c.aimant == false and "Aimant : non" or "Aimant : oui")
+            o.mag:Paint(c.aimant ~= false)
+            o.size.text:SetText("Cases : " .. U.GridSize())
             U.ShowGrid(true)
         end
-        local o = {}
         o.grid = addon.UI.Button(UIParent, 150, 44, "", function()
             local c = U.Config() c.grille = c.grille == false and nil or false Refresh()
         end)
@@ -1532,26 +1608,35 @@ function U.StartMove(done)
             c.grilleTaille = nxt
             Refresh()
         end)
-        for _, b in pairs(o) do b:SetFrameStrata("TOOLTIP") end
-        o.grid:SetPoint("RIGHT", fin, "LEFT", -8, 0)
-        o.mag:SetPoint("LEFT", fin, "RIGHT", 8, 0)
-        o.size:SetPoint("LEFT", o.mag, "RIGHT", 8, 0)
+        for _, b in pairs(o) do b:SetFrameStrata("TOOLTIP") b:SetFrameLevel(9500) end
         o.Refresh = Refresh
         U.moveOpts = o
     end
-    for k, b in pairs(U.moveOpts) do if type(b) == "table" then b:Show() end end
-    U.moveOpts.Refresh()
+    local o = U.moveOpts
+    o.grid:ClearAllPoints() o.mag:ClearAllPoints() o.size:ClearAllPoints()
+    if ancre then
+        o.grid:SetPoint("RIGHT", ancre, "LEFT", -8, 0)
+        o.mag:SetPoint("LEFT", ancre, "RIGHT", 8, 0)
+    else
+        o.mag:SetPoint("TOP", UIParent, "TOP", 0, -240)
+        o.grid:SetPoint("RIGHT", o.mag, "LEFT", -8, 0)
+    end
+    o.size:SetPoint("LEFT", o.mag, "RIGHT", 8, 0)
+    for _, b in pairs(o) do if type(b) == "table" then b:Show() end end
+    o.Refresh()
 end
-function U.EndMove()
-    U.moving = nil
-    for _, f in ipairs(U.frames) do if f.mover then f.mover:Hide() end end
-    if U.xp and U.xp.mover then U.xp.mover:Hide() end
-    if U.finish then U.finish:Hide() end
-    U.ShowGrid(false)
-    if U.moveOpts then for _, b in pairs(U.moveOpts) do if type(b) == "table" then b:Hide() end end end
-    local done = U.moveDone
-    U.moveDone = nil
-    if done then pcall(done) end
+-- 4.1.0 : un point seul (le coin du chat) : la ligne de grille la plus proche.
+function U.SnapPoint(x, y)
+    local c = U.Config()
+    if c.grille == false then return x, y end
+    local step, W, H = U.GridSize(), UIParent:GetWidth(), UIParent:GetHeight()
+    local ox, oy = (W / 2) % step, (H / 2) % step
+    return math.floor((x - ox) / step + .5) * step + ox, math.floor((y - oy) / step + .5) * step + oy
+end
+function addon.CollerPoint(x, y)
+    local ok, sx, sy = pcall(U.SnapPoint, x, y)
+    if ok and sx then return sx, sy end
+    return x, y
 end
 
 -- ===== 4.10.0 : barre d'expérience à nous =======================================================
@@ -1771,12 +1856,26 @@ do
     e:SetScript("OnEvent", function() C_Timer.After(1, function() pcall(U.XPStyle) end) end)
 end
 
+-- 4.1.0 : thème complet : après un changement de style, tout l'addon se repeint.
+function U.Repeindre()
+    if InCombatLockdown() then addon.AfterCombat("repeindre", U.Repeindre) return end
+    for _, R in ipairs({addon.spells, addon.radial}) do
+        if R and R.Apply then pcall(R.Apply) end
+    end
+    if addon.barre and addon.barre.Layout then pcall(addon.barre.Layout) end
+    local K = addon.sac
+    if K and K.Peindre then
+        for _, w in ipairs({K.bags, K.bank}) do if w and w.frame then pcall(K.Peindre, w.frame) end end
+    end
+end
+
 -- ===== Onglet « Cadres » des réglages ============================================================
 U.sel = "player"
 local function Again() if addon.settings and addon.settings.Refresh then addon.settings.Refresh() end end
 local function Changed()
     if U.On() then pcall(U.ApplyAll) end
     pcall(U.XPStyle)
+    pcall(U.Repeindre)
     Again()
 end
 local function Step(field, delta, low, high)
@@ -1796,14 +1895,14 @@ function U.BuildSettings(page, G)
     page.castPage:SetAllPoints(page)
     page.castPage:Hide()
     -- 4.9.3 : les deux sous-onglets rentrent dans la fenêtre (ils dépassaient à droite).
-    page.tabMain = Pill(page, 100, 28, "Cadres", function() page.sub = nil Again() end)
+    page.tabMain = Pill(page, 90, 28, "Cadres", function() page.sub = nil Again() end)
     page.tabMain:SetPoint("TOPLEFT", 290, 4)
     page.tabMain:SetFrameLevel(page:GetFrameLevel() + 10)
-    page.tabCast = Pill(page, 120, 28, "Incantation", function() page.sub = "cast" Again() end)
+    page.tabCast = Pill(page, 108, 28, "Incantation", function() page.sub = "cast" Again() end)
     page.tabCast:SetPoint("LEFT", page.tabMain, "RIGHT", 6, 0)
     page.tabCast:SetFrameLevel(page:GetFrameLevel() + 10)
     -- 4.10.0 : troisième page : la barre d'expérience.
-    page.tabXP = Pill(page, 70, 28, "XP", function() page.sub = "xp" Again() end)
+    page.tabXP = Pill(page, 56, 28, "XP", function() page.sub = "xp" Again() end)
     page.tabXP:SetPoint("LEFT", page.tabCast, "RIGHT", 6, 0)
     page.tabXP:SetFrameLevel(page:GetFrameLevel() + 10)
     page.xpPage = CreateFrame("Frame", nil, page)
@@ -1811,6 +1910,14 @@ function U.BuildSettings(page, G)
     page.xpPage:Hide()
     U.BuildCastSettings(page.castPage, G)
     U.BuildXPSettings(page.xpPage, G)
+    -- 4.1.0 : quatrième page : groupe et raid.
+    page.tabGrp = Pill(page, 90, 28, "Groupe", function() page.sub = "groupe" Again() end)
+    page.tabGrp:SetPoint("LEFT", page.tabXP, "RIGHT", 6, 0)
+    page.tabGrp:SetFrameLevel(page:GetFrameLevel() + 10)
+    page.grpPage = CreateFrame("Frame", nil, page)
+    page.grpPage:SetAllPoints(page)
+    page.grpPage:Hide()
+    if U.BuildGroupeSettings then U.BuildGroupeSettings(page.grpPage, G) end
     Section(s, "Cadres des personnages", 0, 0, 600)
     s.on = Pill(s, 170, 34, "Nos cadres", function()
         U.Config().on = true
@@ -1977,10 +2084,16 @@ function U.RefreshSettings(page)
     local s = page.main
     local cast = page.sub == "cast"
     local xp = page.sub == "xp"
-    s:SetShown(not cast and not xp)
+    local grp = page.sub == "groupe"
+    s:SetShown(not cast and not xp and not grp)
+    if page.grpPage then
+        page.grpPage:SetShown(grp)
+        page.tabGrp:Paint(grp)
+        if U.RefreshGroupeSettings then pcall(U.RefreshGroupeSettings, page.grpPage) end
+    end
     page.castPage:SetShown(cast)
     page.xpPage:SetShown(xp)
-    page.tabMain:Paint(not cast and not xp)
+    page.tabMain:Paint(not cast and not xp and not grp)
     page.tabCast:Paint(cast)
     page.tabXP:Paint(xp)
     U.RefreshCastSettings(page.castPage)
