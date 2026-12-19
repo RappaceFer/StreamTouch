@@ -138,7 +138,22 @@ function M.Build()
     -- 4.1.3 : au-dessus de tout ce qui est autour de la carte, sinon le toucher passait dessous.
     h.zoneButton:SetFrameStrata("HIGH")
     h.zoneButton:SetFrameLevel(50)
-    h.zoneButton:RegisterForClicks("AnyUp")
+    h.zoneButton:RegisterForClicks("AnyUp", "AnyDown")
+    -- 4.1.4 : diagnostic : chaque toucher est noté (réglages, carteDiag) avec ce qui s'est passé.
+    h.zoneButton:HookScript("PostClick", function(self, button, down)
+        local db = _G.StreamingTouchDB
+        if type(db) ~= "table" then return end
+        C_Timer.After(.3, function()
+            db.carteDiag = db.carteDiag or {}
+            local mb = _G.WorldMapMicroButton
+            local line = date("%H:%M:%S") .. " " .. tostring(button) .. " down=" .. tostring(down)
+                .. " type=" .. tostring(self:GetAttribute("type"))
+                .. " micro=" .. tostring(mb ~= nil) .. (mb and (" microShown=" .. tostring(mb:IsShown()) .. " microEnabled=" .. tostring(mb:IsEnabled())) or "")
+                .. " carte=" .. tostring(WorldMapFrame and WorldMapFrame:IsShown())
+            table.insert(db.carteDiag, 1, line)
+            while #db.carteDiag > 15 do table.remove(db.carteDiag) end
+        end)
+    end)
     -- 4.1.3 : le jeu clique lui-même sur son bouton de la carte (sûr, sans /run).
     if _G.WorldMapMicroButton then
         h.zoneButton:SetAttribute("type", "click")
