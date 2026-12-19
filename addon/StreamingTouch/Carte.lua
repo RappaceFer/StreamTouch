@@ -133,13 +133,20 @@ function M.Build()
     -- 4.10.6 : bouton sûr (macro) : ouvrir la carte depuis notre code la « contaminait ».
     h.zoneButton = CreateFrame("Button", "StreamingTouchCarteZone", UIParent, "SecureActionButtonTemplate")
     -- 4.1.1 : un bouton protégé ne peut pas s'accrocher à un texte : accroché au cadre, sous la carte.
-    h.zoneButton:SetPoint("TOP", h, "BOTTOM", 0, -2)
-    h.zoneButton:SetSize(170, 36)
-    h.zoneButton:SetFrameStrata(h.info:GetFrameStrata())
-    h.zoneButton:SetFrameLevel(h.info:GetFrameLevel() + 5)
+    h.zoneButton:SetPoint("TOP", h, "BOTTOM", 0, 0)
+    h.zoneButton:SetSize(200, 44)
+    -- 4.1.3 : au-dessus de tout ce qui est autour de la carte, sinon le toucher passait dessous.
+    h.zoneButton:SetFrameStrata("HIGH")
+    h.zoneButton:SetFrameLevel(50)
     h.zoneButton:RegisterForClicks("AnyUp")
-    h.zoneButton:SetAttribute("type", "macro")
-    h.zoneButton:SetAttribute("macrotext", "/run ToggleWorldMap()")
+    -- 4.1.3 : le jeu clique lui-même sur son bouton de la carte (sûr, sans /run).
+    if _G.WorldMapMicroButton then
+        h.zoneButton:SetAttribute("type", "click")
+        h.zoneButton:SetAttribute("clickbutton", _G.WorldMapMicroButton)
+    else
+        h.zoneButton:SetAttribute("type", "macro")
+        h.zoneButton:SetAttribute("macrotext", "/run ToggleWorldMap()")
+    end
     h.info:HookScript("OnShow", function() if not InCombatLockdown() then h.zoneButton:Show() end end)
     h.info:HookScript("OnHide", function() if not InCombatLockdown() then h.zoneButton:Hide() end end)
     h.zoom = {}
