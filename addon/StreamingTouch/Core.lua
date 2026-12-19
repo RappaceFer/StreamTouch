@@ -784,6 +784,7 @@ do
     SlashCmdList.STREAMINGTOUCHDIAG = function(arg)
         local off = (arg or ""):lower():find("off")
         if SetCVar then pcall(SetCVar, "taintLog", off and "0" or "1") end
+        if type(_G.StreamingTouchDB) == "table" then _G.StreamingTouchDB.taintDiag = not off or nil end
         ST.Say(off and "journal de contrôle éteint." or "journal de contrôle allumé (Logs\\taint.log).")
     end
 end
@@ -821,6 +822,9 @@ do
     f:SetScript("OnEvent", function()
         local get = (C_CVar and C_CVar.GetCVar) or GetCVar
         local set = (C_CVar and C_CVar.SetCVar) or SetCVar
+        -- 4.1.2 : sauf si on l'a rallumé avec /stdiag (il reste allumé après /reload, jusqu'à /stdiag off).
+        local db = _G.StreamingTouchDB
+        if type(db) == "table" and db.taintDiag then return end
         if get and set then
             local ok, v = pcall(get, "taintLog")
             if ok and v and v ~= "0" then pcall(set, "taintLog", "0") end
