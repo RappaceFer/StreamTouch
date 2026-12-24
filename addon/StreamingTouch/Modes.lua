@@ -123,6 +123,12 @@ function M.Reapply()
     end
 end
 
+-- La taille notée (e) est-elle différente de W x H ?
+function M.Autre(e, W, H)
+    return (tonumber(e.w) or 0) > 0 and (tonumber(e.h) or 0) > 0 and W > 0 and H > 0
+        and (math.abs(e.w - W) > 2 or math.abs(e.h - H) > 2)
+end
+
 -- Le mode a-t-il changé depuis la dernière fois ? Alors on range l'ancienne disposition et on sort la nouvelle.
 function M.Check()
     local db = StreamingTouchDB
@@ -138,10 +144,23 @@ function M.Check()
     local W, H = UIParent:GetWidth(), UIParent:GetHeight()
     local before = type(db.modeEcran) == "table" and db.modeEcran or nil
     db.modeEcran = {w = W, h = H}
-    if mode == old then return end
-    if old then db.profils[old] = M.Snapshot() end
+    if mode == old then
+        -- Même appareil, mais l'interface n'a plus la même taille (définition ou échelle changée) : les places suivent.
+        if before and M.Autre(before, W, H) then
+            M.Scale(before.w, before.h, W, H)
+            M.Reapply()
+        end
+        return
+    end
+    if old then
+        db.profils[old] = M.Snapshot()
+        db.profils[old].ecran = before and Copy(before) or nil
+    end
     if db.profils[mode] then
         M.Restore(db.profils[mode])
+        -- Profil rangé avec une autre taille d'interface : remis à l'échelle de maintenant.
+        local e = db.profils[mode].ecran
+        if type(e) == "table" and M.Autre(e, W, H) then M.Scale(e.w, e.h, W, H) end
     elseif old and before and not db.modeNeuf then
         -- Jamais vu : la disposition de l'ancien appareil, mise à l'échelle de ce nouvel écran.
         M.Scale(before.w, before.h, W, H)

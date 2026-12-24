@@ -60,8 +60,10 @@ do
     for _, e in ipairs({"CURSOR_CHANGED", "CURSOR_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED"}) do
         pcall(f.RegisterEvent, f, e)
     end
-    f:SetScript("OnEvent", function()
+    f:SetScript("OnEvent", function(_, event)
         if InCombatLockdown() then return end
+        -- Le combat commence avec un sort au doigt : on le lâche, sinon l'arc reste bloqué en « je dépose un sort ».
+        if event == "PLAYER_REGEN_DISABLED" and ClearCursor and GetCursorInfo and GetCursorInfo() then ClearCursor() end
         local held = GetCursorInfo and GetCursorInfo() and true or nil
         for _, R in ipairs({addon.spells, addon.radial}) do
             if R and R.main then pcall(R.main.SetAttribute, R.main, "tenu", held) end
