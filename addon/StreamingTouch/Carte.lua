@@ -316,6 +316,33 @@ function M.Place()
     h:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
 end
 
+-- 4.1.6 : l'icône du courrier tient au bord de la carte, en haut à gauche. Le jeu la remet à SA place quand une lettre
+-- arrive (elle flottait alors loin de la carte) : à chaque fois, on la ramène.
+function M.Courrier()
+    local groupe = MinimapCluster and MinimapCluster.IndicatorFrame
+    local mail = _G.MiniMapMailFrame or (groupe and groupe.MailFrame) or (MinimapCluster and MinimapCluster.MailFrame) or groupe
+    if type(mail) ~= "table" or not mail.SetPoint or not M.holder then return end
+    local function Poser()
+        if not M.active or M.poseCourrier then return end
+        M.poseCourrier = true
+        local r = (M.holder:GetWidth() or 140) / 2
+        pcall(function()
+            if mail:GetParent() ~= M.holder.info then mail:SetParent(M.holder.info) end
+            mail:ClearAllPoints()
+            mail:SetPoint("CENTER", M.holder, "CENTER", -r * .74, r * .74)
+        end)
+        M.poseCourrier = nil
+    end
+    M.PoserCourrier = Poser
+    if not M.suitCourrier then
+        M.suitCourrier = true
+        pcall(hooksecurefunc, mail, "SetPoint", Poser)
+        pcall(hooksecurefunc, mail, "SetParent", Poser)
+        if mail.HookScript then pcall(mail.HookScript, mail, "OnShow", Poser) end
+    end
+    Poser()
+end
+
 function M.Apply()
     local c = M.Config()
     if not c.on then
@@ -344,12 +371,7 @@ function M.Apply()
         for _, name in ipairs(DECOR) do Hide(_G[name]) end
         for _, key in ipairs({"ZoomIn", "ZoomOut", "ZoomHitArea"}) do Hide(Minimap[key]) end
         -- Courrier et files d'attente : gardés, posés sur le bord.
-        local mail = _G.MiniMapMailFrame or (MinimapCluster and MinimapCluster.IndicatorFrame)
-        if type(mail) == "table" then
-            pcall(mail.SetParent, mail, M.holder.info)
-            pcall(mail.ClearAllPoints, mail)
-            pcall(mail.SetPoint, mail, "TOPLEFT", M.holder, "TOPLEFT", -4, 4)
-        end
+        M.Courrier()
         local queue = _G.MiniMapBattlefieldFrame or _G.QueueStatusButton or _G.LFGMinimapFrame
         if type(queue) == "table" then
             pcall(queue.SetParent, queue, M.holder.info)
@@ -360,6 +382,7 @@ function M.Apply()
     M.holder:Show()
     M.Paint()
     M.Place()
+    if M.PoserCourrier then M.PoserCourrier() end
     M.Update()
     M.RefreshIcons()
     -- Les addons qui créent leur icône plus tard (au chargement) : encore une fois après quelques secondes.
