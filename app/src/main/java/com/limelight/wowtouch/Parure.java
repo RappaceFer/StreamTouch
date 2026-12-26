@@ -55,6 +55,7 @@ final class Parure {
      * Les couleurs claires d'origine (l'or) prennent la teinte du métal, les sombres (le cuir) celle du cuir.
      */
     enum Theme {
+        AZEROTH("azeroth", "Azeroth", "Azeroth", 41, 1f, 219, 1.3f),
         OR_CUIR("or", "Cuir et or", "Leather & gold", -1, 1f, -1, 1f),
         ROYAL("royal", "Royal", "Royal", 42, 1f, 222, 1.1f),
         ARCANE("arcane", "Arcane", "Arcane", 275, .7f, 278, 1.2f),
@@ -91,8 +92,14 @@ final class Parure {
 
     /** Lit le thème choisi et recolore toute la parure. À appeler avant de dessiner (Grimoire, écran tactile). */
     static void theme(android.content.Context c) {
-        String cle = android.preference.PreferenceManager.getDefaultSharedPreferences(c).getString(PREF_THEME, Theme.OR_CUIR.cle);
-        Theme choisi = Theme.OR_CUIR;
+        android.content.SharedPreferences prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(c);
+        if (!prefs.getBoolean("st_theme_azeroth_v1", false)) {
+            android.content.SharedPreferences.Editor e = prefs.edit().putBoolean("st_theme_azeroth_v1", true);
+            if (Theme.OR_CUIR.cle.equals(prefs.getString(PREF_THEME, Theme.OR_CUIR.cle))) e.putString(PREF_THEME, Theme.AZEROTH.cle);
+            e.apply();
+        }
+        String cle = prefs.getString(PREF_THEME, Theme.AZEROTH.cle);
+        Theme choisi = Theme.AZEROTH;
         for (Theme th : Theme.values()) if (th.cle.equals(cle)) choisi = th;
         appliquer(choisi);
     }

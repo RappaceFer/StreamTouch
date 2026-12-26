@@ -185,7 +185,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private SharedPreferences tombstonePrefs;
 
     private NvConnection conn;
-    private SpinnerDialog spinner;
+    private com.limelight.wowtouch.Connexion spinner; // 1.1.18 : le portail de connexion
     private boolean displayedFailureDialog = false;
     private boolean connecting = false;
     private boolean connected = false;
@@ -283,8 +283,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         setContentView(R.layout.activity_game);
 
         // Start the spinner
-        spinner = SpinnerDialog.displayDialog(this, getResources().getString(R.string.conn_establishing_title),
-                getResources().getString(R.string.conn_establishing_msg), true);
+        spinner = com.limelight.wowtouch.Connexion.afficher(this, getResources().getString(R.string.conn_establishing_msg));
 
         // Read the stream preferences
         prefConfig = PreferenceConfiguration.readPreferences(this);
@@ -2558,7 +2557,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             @Override
             public void run() {
                 if (spinner != null) {
-                    spinner.dismiss();
+                    spinner.ouvrir();
                     spinner = null;
                 }
 
@@ -2901,6 +2900,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void onBackPressed() {
+        // 1.1.18 : pendant la connexion, le retour annule (comme avant avec la petite fenêtre).
+        if (spinner != null) { finish(); return; }
         // Le geste retour d'Android (glisser depuis un bord) ouvre le Grimoire au lieu de quitter la partie ;
         // on se déconnecte par le bouton rouge du Grimoire.
         if (grimoire != null) {

@@ -46,6 +46,9 @@ public final class FiltreVideo {
         DIVIN("divin", "Divin", "Divine", .7f, 1.1f, 1.08f, .015f, .92f, .05f, 1f, 0f, 1f, 0f, 0f),
         // 1.1.17 : « IA maximum » retirée (aspect peinture) : ceux qui l'avaient passent sur Divin (voir de()).
         NET("net", "Net", "Sharp", .5f, 1.08f, 1.06f, .015f, .92f, .05f, 1f, 0f, 1f, 0f, 0f),
+        // 1.1.18 (repris d'Azeroth Pocket) : Féerique et Sombre.
+        FEERIQUE("feerique", "Féerique", "Fairytale", .3f, 1.15f, 1f, .02f, .87f, .08f, .3f, 0f, 1f, 0f, 0f),
+        SOMBRE("sombre", "Sombre", "Dark", 0f, .94f, 1.14f, 0f, .95f, 0f, .5f, 0f, 1f, 0f, 0f),
         ECLATANT("eclatant", "Éclatant", "Vivid", .55f, 1.08f, 1.06f, .01f, .96f, .06f, .55f, 0f, 1f, 0f, 0f),
         CINEMA("cinema", "Cinéma", "Cinema", .3f, 1f, 1.08f, .01f, .95f, .25f, .45f, .22f, 1f, 0f, 0f),
         COMPETITIF("competitif", "Compétitif", "Competitive", .25f, 1.04f, 1.12f, .03f, .82f, 0f, .85f, 0f, 1f, 0f, 0f),
@@ -99,6 +102,16 @@ public final class FiltreVideo {
 
     static float[] valeurs(Context c, Ambiance a) { return a == Ambiance.PERSO ? perso(c) : a.reglages; }
 
+    /** 1.1.18 : lissage des bords, 0 = aucun (d'origine), 1 = FXAA. */
+    public static int lissage(Context c) {
+        return Math.max(0, Math.min(1, PreferenceManager.getDefaultSharedPreferences(c).getInt("st_lissage_bords", 0)));
+    }
+    public static void lissage(Context c, int v) {
+        PreferenceManager.getDefaultSharedPreferences(c).edit().putInt("st_lissage_bords", v).apply();
+    }
+    private volatile float bords;
+    private int uBords;
+
     private static volatile FiltreVideo actif;
 
     public static Ambiance ambiance(Context c) {
@@ -115,7 +128,8 @@ public final class FiltreVideo {
     public static boolean choisir(Context c, Ambiance a) {
         PreferenceManager.getDefaultSharedPreferences(c).edit().putString(CLE, a.cle).apply();
         FiltreVideo f = actif;
-        if (f == null) return a == Ambiance.AUCUN;
+        if (f == null) return a == Ambiance.AUCUN && lissage(c) == 0;
+        f.bords = lissage(c);
         f.reglages = valeurs(c, a);
         f.magie = magie(a);
         return true;
@@ -133,11 +147,12 @@ public final class FiltreVideo {
     public static FiltreVideo demarrer(Context c, Surface ecran, int largeur, int hauteur, boolean agrandir) {
         Ambiance a = ambiance(c);
         // agrandir : le stream est plus petit que l'écran, la Super Résolution sert même sans ambiance.
-        if ((a == Ambiance.AUCUN && !agrandir) || ecran == null || !ecran.isValid() || largeur <= 0 || hauteur <= 0) {
+        if ((a == Ambiance.AUCUN && !agrandir && lissage(c) == 0) || ecran == null || !ecran.isValid() || largeur <= 0 || hauteur <= 0) {
             return null;
         }
         FiltreVideo f = new FiltreVideo(valeurs(c, a), largeur, hauteur);
         f.magie = magie(a);
+        f.bords = lissage(c);
         f.appli = c.getApplicationContext();
         if (!f.lancer(ecran)) {
             f.arreter();
@@ -153,9 +168,10 @@ public final class FiltreVideo {
      */
     public static FiltreVideo sansEcran(Context c, int largeur, int hauteur) {
         Ambiance a = ambiance(c);
-        if (a == Ambiance.AUCUN || largeur <= 0 || hauteur <= 0) return null;
+        if ((a == Ambiance.AUCUN && lissage(c) == 0) || largeur <= 0 || hauteur <= 0) return null;
         FiltreVideo f = new FiltreVideo(valeurs(c, a), largeur, hauteur);
         f.magie = magie(a);
+        f.bords = lissage(c);
         f.appli = c.getApplicationContext();
         if (!f.lancer(null)) {
             f.arreter();
@@ -206,6 +222,7 @@ public final class FiltreVideo {
             "uniform float uVibrance, uSaturation, uContraste, uLumiere, uGamma, uChaleur, uNettete, uVignette, uLissage, uLignes, uContours;\n" +
             "uniform float uMagie;\n" +
             "uniform float uClarte;\n" +
+            "uniform float uBords;\n" +
             "uniform sampler2D uMoy;\n" +
             "uniform sampler2D uEclat;\n" +
             "uniform float uBiais;\n" +
@@ -223,6 +240,22 @@ public final class FiltreVideo {
             "  vec3 a = T(vec2(-1.0, -1.0)), b = T(vec2(0.0, -1.0)), cc = T(vec2(1.0, -1.0));\n" +
             "  vec3 d = T(vec2(-1.0, 0.0)),  e = T(vec2(0.0, 0.0)),  f = T(vec2(1.0, 0.0));\n" +
             "  vec3 g = T(vec2(-1.0, 1.0)),  h = T(vec2(0.0, 1.0)),  i = T(vec2(1.0, 1.0));\n" +
+            "  // 0. (1.1.18) Lissage des bords (FXAA) : la couleur est prise le long du bord, seulement là où il y en a un.\n" +
+            "  float lisse = 0.0;\n" +
+            "  if (uBords > 0.0) {\n" +
+            "    float no = dot(a, LUMA), ne = dot(cc, LUMA), so = dot(g, LUMA), se = dot(i, LUMA), ce = dot(e, LUMA);\n" +
+            "    float bas = min(ce, min(min(no, ne), min(so, se))), haut = max(ce, max(max(no, ne), max(so, se)));\n" +
+            "    if (haut - bas > max(0.05, haut * 0.12)) {\n" +
+            "      vec2 sens = vec2((so + se) - (no + ne), (no + so) - (ne + se));\n" +
+            "      float inv = 1.0 / (min(abs(sens.x), abs(sens.y)) + max((no + ne + so + se) * 0.03125, 0.0078125));\n" +
+            "      sens = clamp(sens * inv, -8.0, 8.0);\n" +
+            "      vec3 pres = 0.5 * (T(sens * -0.1666667) + T(sens * 0.1666667));\n" +
+            "      vec3 loin = pres * 0.5 + 0.25 * (T(sens * -0.5) + T(sens * 0.5));\n" +
+            "      float ll = dot(loin, LUMA);\n" +
+            "      e = (ll < bas || ll > haut) ? pres : loin;\n" +
+            "      lisse = 1.0;\n" +
+            "    }\n" +
+            "  }\n" +
             "  vec3 c = e;\n" +
             "  // 1. Anti-artefacts : la compression vidéo laisse des petits blocs et un « fourmillement » autour des bords.\n" +
             "  //    Moyenne pondérée des 9 voisins, mais seulement avec ceux qui ont presque la même couleur (les vrais\n" +
@@ -258,7 +291,7 @@ public final class FiltreVideo {
             "    mx += mx2;\n" +
             "    vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, 0.0001), 0.0, 1.0));\n" +
             "    float pic = -1.0 / mix(8.0, 4.6, clamp(uNettete, 0.0, 1.0));\n" +
-            "    vec3 w = amp * pic * (1.0 - 0.8 * plat);\n" +
+            "    vec3 w = amp * pic * (1.0 - 0.8 * plat) * (1.0 - 0.7 * lisse);\n" +
             "    c = clamp((c + (b + d + f + h) * w) / (1.0 + 4.0 * w), 0.0, 1.0);\n" +
             "  }\n" +
             "  if (uContours > 0.0) {\n" +
@@ -288,12 +321,14 @@ public final class FiltreVideo {
             "  }\n" +
             "  // 4. Couleurs : contraste en courbe douce (pas de blancs ni de noirs écrasés), gamma, chaleur, saturation,\n" +
             "  //    vibrance (pousse surtout les couleurs ternes, épargne les peaux et les couleurs déjà vives).\n" +
+            "  if (abs(uContraste - 1.0) + abs(uLumiere) > 0.0005) {\n" +
             "  vec3 k = (c - 0.35) * uContraste + 0.35 + uLumiere;\n" +
             "  // Épaule douce au-dessus de 0,8 (les lumières gardent leurs détails), pied doux sous 0,05.\n" +
             "  vec3 x = max(k - 0.8, 0.0);\n" +
             "  k = k - x + 0.2 * (1.0 - exp(-x / 0.2));\n" +
             "  vec3 y = max(0.05 - k, 0.0);\n" +
             "  c = k + y - 0.05 * (1.0 - exp(-y / 0.05));\n" +
+            "  }\n" +
             "  c = pow(clamp(c, 0.0, 1.0), vec3(uGamma));\n" +
             "  c *= vec3(1.0 + 0.08 * uChaleur, 1.0 + 0.015 * uChaleur, 1.0 - 0.08 * uChaleur);\n" +
             "  float l = dot(c, LUMA);\n" +
@@ -618,6 +653,7 @@ public final class FiltreVideo {
         for (int i = 0; i < noms.length; i++) uReglages[i] = GLES20.glGetUniformLocation(programme, noms[i]);
         uMagie = GLES20.glGetUniformLocation(programme, "uMagie");
         uClarte = GLES20.glGetUniformLocation(programme, "uClarte");
+        uBords = GLES20.glGetUniformLocation(programme, "uBords");
         uMoy = GLES20.glGetUniformLocation(programme, "uMoy");
         uEclat = GLES20.glGetUniformLocation(programme, "uEclat");
         uBiais = GLES20.glGetUniformLocation(programme, "uBiais");
@@ -712,6 +748,7 @@ public final class FiltreVideo {
                 GLES20.glUniform1f(uReglages[i], v);
             }
             GLES20.glUniform1f(uMagie, m);
+            GLES20.glUniform1f(uBords, bords);
             GLES20.glUniform1f(uClarte, ia ? 0f : 1f);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, imageMoy);

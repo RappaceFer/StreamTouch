@@ -98,6 +98,9 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
     private float camX, camY, camRayon, camBoutonX, camBoutonY, camDepartX, camDepartY, camDernierX, camDernierY;
     private int doigtCam = -1;
     private boolean camEnfonce;
+    // 1.1.18 : ce que fait chaque geste, dessiné sur les joysticks.
+    private Drawable main, butin, marcheur, cible, saut;
+    private boolean iconesGestes = true, balayageArc = true;
     private final StickTapGesture gesteCam = new StickTapGesture();
     private final Runnable appuiCam = this::ciblerDepuisCamera;
     // État.
@@ -132,7 +135,9 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
         tolerance = ViewConfiguration.get(jeu).getScaledTouchSlop();
         doigts = new Doigts(this, tolerance);
         // 1.2.7 : taper vite sur l'arc de sorts (autour du joystick caméra) n'ouvre ni sacs ni carte.
-        doigts.zoneSorts = (zx, zy) -> camRayon > 0 && Math.hypot(zx - camX, zy - camY) < camRayon * 3.3f;
+        // 1.1.18 : zone resserrée sur l'arc (elle avalait les glissés bien plus loin) et réglable.
+        balayageArc = TouchConfig.balayageArc(jeu);
+        doigts.zoneSorts = (zx, zy) -> balayageArc && camRayon > 0 && Math.hypot(zx - camX, zy - camY) < camRayon * 2.7f;
         post(verifMarche);
         doigts.setMarcheProgressive(TouchConfig.marcheProgressive(getContext()));
         pinceau.setTypeface(normal);
@@ -143,6 +148,12 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
         crane = dessin(R.drawable.st_ic_skull);
         coureur = dessin(R.drawable.st_ic_person_simple_run);
         oeil = dessin(R.drawable.st_ic_compass);
+        main = dessin(R.drawable.st_ic_hand_grabbing);
+        butin = dessin(R.drawable.st_ic_backpack);
+        marcheur = dessin(R.drawable.st_ic_footprints);
+        cible = dessin(R.drawable.st_ic_crosshair);
+        saut = dessin(R.drawable.st_ic_arrow_fat_line_up);
+        iconesGestes = TouchConfig.iconesJoysticks(jeu);
         appliquerStyles();
         ReglagesPartage.reglagesDOrigine(jeu); // nouvelle installation : les réglages d'origine de StreamTouch
         TouchConfig.getClavierChoix(jeu); // fixe le choix du clavier dès la première partie
@@ -1177,17 +1188,30 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
         }
         int l = getWidth(), h = getHeight();
         Context c = getContext();
+        // 1.1.18 : un petit calque autour de chaque commande (et aucun à 100 % d'opacité), au lieu de trois
+        // calques plein écran à chaque image : le dessin des commandes coûtait un cœur entier pendant le jeu.
+        float marge = 14 * dp;
         if (!manette) {
-            int calque = toile.saveLayerAlpha(0, 0, l, h, alpha(TouchConfig.getMoveStickOpacity(c)));
+            float rj = rayon * 1.25f + marge;
+            int calque = calque(toile, joyX - rj, joyY - rj, joyX + rj, joyY + rj, alpha(TouchConfig.getMoveStickOpacity(c)));
             dessinerJoystick(toile);
             toile.restoreToCount(calque);
-            calque = toile.saveLayerAlpha(0, 0, l, h, alpha(TouchConfig.getCameraStickOpacity(c)));
+            float rc = camRayon * 1.25f + marge;
+            float g = Math.min(camX - rc, camBoutonX - camRayon), d = Math.max(camX + rc, camBoutonX + camRayon);
+            float hh = Math.min(camY - rc, camBoutonY - camRayon), b = Math.max(camY + rc, camBoutonY + camRayon);
+            calque = calque(toile, g, hh, d, b, alpha(TouchConfig.getCameraStickOpacity(c)));
             dessinerCamera(toile);
             toile.restoreToCount(calque);
         }
-        int calque = toile.saveLayerAlpha(0, 0, l, h, alpha(TouchConfig.getButtonOpacity(c)));
-        for (int i = 0; i < boutons.length; i++) if (!boutons[i].isEmpty()) dessinerBouton(toile, i);
-        toile.restoreToCount(calque);
+        int aBoutons = alpha(TouchConfig.getButtonOpacity(c));
+        for (int i = 0; i < boutons.length; i++) {
+            if (boutons[i].isEmpty()) continue;
+            RectF r = boutons[i];
+            float m = marge + r.height() * .35f;
+            int calque = calque(toile, r.left - m, r.top - m, r.right + m, r.bottom + m, aBoutons);
+            dessinerBouton(toile, i);
+            toile.restoreToCount(calque);
+        }
         Doigts.Maintien maintien = doigts.maintienEnCours(maintenant);
         if (maintien != null) {
             // Un doigt immobile n'envoie rien : on redessine nous-mêmes pour remplir l'anneau.
@@ -1223,6 +1247,11 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
         if (guide) dessinerGuide(toile);
         if (edition) dessinerEdition(toile);
         if (anime) postInvalidateOnAnimation();
+    }
+
+    /** Calque limité à une zone ; aucun calque si rien n'est transparent. */
+    private static int calque(Canvas toile, float g, float h, float d, float b, int alpha) {
+        return alpha >= 255 ? toile.save() : toile.saveLayerAlpha(g, h, d, b, alpha);
     }
 
     private void contour(float epaisseur, int couleur) {
@@ -1325,6 +1354,21 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
         icone.draw(toile);
     }
 
+    /** Une petite icône de geste ; « ×2 » dessous = deux appuis, un trait = maintenir, rien = un appui. */
+    private void geste(Canvas toile, Drawable d, float cx, float cy, float cote, String marque, boolean vif) {
+        Parure.icone(toile, pinceau, d, cx, cy, cote, dp, vif, 255);
+        if (marque == null) return;
+        if (marque.isEmpty()) {
+            plein(Parure.OR_CLAIR);
+            float e = cote * .07f, y = cy + cote * .68f;
+            toile.drawRoundRect(cx - cote * .38f, y - e, cx + cote * .38f, y + e, e, e, pinceau);
+            return;
+        }
+        Parure.lettres(plume, cote * .62f, Parure.OR_CLAIR, dp);
+        plume.setTextAlign(Paint.Align.CENTER);
+        toile.drawText(marque, cx, cy + cote * 1.02f, plume);
+    }
+
     /** Joystick caméra : un disque de cuir cerclé d'or, quatre crans, un pommeau. */
     private void dessinerCamera(Canvas toile) {
         float r = camRayon * .78f;
@@ -1336,6 +1380,10 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
         for (int cran = 0; cran < 4; cran++) {
             double a = Math.toRadians(45 + 90 * cran);
             toile.drawCircle(camX + (float) Math.cos(a) * r * .87f, camY + (float) Math.sin(a) * r * .87f, 1.6f * dp, pinceau);
+        }
+        if (iconesGestes) {
+            geste(toile, cible, camX - r * .67f, camY, r * .36f, null, false);
+            geste(toile, saut, camX + r * .67f, camY, r * .36f, "×2", false);
         }
         float b = camRayon * .3f;
         pommeau.set(camBoutonX - b, camBoutonY - b, camBoutonX + b, camBoutonY + b);
@@ -1368,6 +1416,13 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
             toile.drawPath(trace, pinceau);
             contour(.8f * dp, 0xC0120A05);
             toile.drawPath(trace, pinceau);
+        }
+        if (iconesGestes) {
+            float g = rayon * .53f, c = rayon * .28f;
+            geste(toile, main, joyX - g, joyY - g, c, null, false);
+            geste(toile, butin, joyX + g, joyY - g, c, "×2", false);
+            geste(toile, coureur, joyX + g, joyY + g, c, "", course);
+            if (TouchConfig.marcheProgressive(getContext())) geste(toile, marcheur, joyX - g, joyY + g, c, null, doigts.enMarche());
         }
         float b = rayon * .4f;
         pommeau.set(boutonX - b, boutonY - b, boutonX + b, boutonY + b);
@@ -1610,6 +1665,8 @@ public final class EcranTactile extends View implements Doigts.Sortie, ActionTac
 
     /** Après un changement de taille ou de transparence : redessine les commandes. */
     public void actualiser() {
+        iconesGestes = TouchConfig.iconesJoysticks(getContext());
+        balayageArc = TouchConfig.balayageArc(getContext());
         appliquerStyles();
         rafraichir();
     }
