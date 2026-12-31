@@ -1799,8 +1799,7 @@ function R.Build()
         R.moving = true
         self:SetAttribute("swallow", true)
         ring:Hide()
-        self:StartMoving()
-        if addon.Grille then pcall(addon.Grille, true) end
+        self:StartMoving() -- 4.1.7 : déplacement libre ; la grille et l'aimant ne servent que depuis les réglages.
     end)
     main:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
@@ -1809,11 +1808,8 @@ function R.Build()
         self:SetUserPlaced(false)
         local scale = self:GetEffectiveScale() / UIParent:GetEffectiveScale()
         local x, y = self:GetCenter()
-        if addon.Grille then pcall(addon.Grille, false) end
         if x then
-            local nx, ny = x * scale, y * scale
-            if addon.Coller then nx, ny = addon.Coller(self, nx, ny) end -- 4.1.0 : aimant au lâcher
-            R.cfg.pos = {x = nx, y = ny}
+            R.cfg.pos = {x = x * scale, y = y * scale}
         end
         R.PlaceKey()
         R.PlaceRing()

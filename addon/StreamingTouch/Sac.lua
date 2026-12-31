@@ -336,19 +336,13 @@ function W:Build()
     local win = self
     local function DragStart()
         if InCombatLockdown() then return end
-        f:StartMoving()
-        if addon.Grille then pcall(addon.Grille, true) end
+        f:StartMoving() -- 4.1.7 : déplacement libre ; la grille et l'aimant ne servent que depuis les réglages.
     end
     local function DragStop()
         f:StopMovingOrSizing()
         f:SetUserPlaced(false)
-        if addon.Grille then pcall(addon.Grille, false) end
         local x, y = f:GetCenter()
-        -- 4.1.0 : aimant au lâcher (en points de l'écran, puis remis dans l'échelle du sac).
-        if x and addon.Coller then
-            local k = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
-            local sx, sy = addon.Coller(f, x * k, y * k)
-            x, y = sx / k, sy / k
+        if x then
             f:ClearAllPoints()
             f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
         end
