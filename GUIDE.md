@@ -32,7 +32,7 @@ The "Desktop" app is enough: start WoW from the desktop while streaming.
 
 ## 2. On the phone: Azeroth Portal
 
-1. Download `Azeroth-Portail-v1.2.0.apk` from **Releases**: https://github.com/RappaceFer/StreamTouch/releases
+1. Download `Azeroth-Portail-v1.2.0.apk` from **Releases**: https://github.com/RappaceFer/AzerothPortal/releases
 2. Install it (Android asks you to allow installs from your browser or file manager).
 3. The app comes **already set up** with Rappace's settings: button layout, sizes, opacity, touch mode at start.
    Change anything later in the round menu (Menu button, or hold Keyboard) > Settings.
@@ -94,7 +94,7 @@ Then: Tailscale on, Azeroth Portal, tap the PC.
    class, round menu, chat above the phone keyboard. Settings: minimap button or `/stouch`.
 
 Rappace's optional settings, in the [`reglages-wow`](reglages-wow) folder:
-- **Addon settings** (`streaming-touch-papa-rapace.txt`): `/stouch` > Commands > **Import settings (text)**, paste, **Import**.
+- **Addon settings** ([`streaming-touch-papa-rapace.txt`](https://github.com/RappaceFer/StreamingTouch/blob/main/reglages/streaming-touch-papa-rapace.txt)): `/stouch` > Commands > **Import settings (text)**, paste, **Import**.
 - **Interface layout** (`disposition-mode-edition.txt`): Esc > **Edit Mode** > layout menu > **Import**, paste and name it.
 
 The addon's texts are in French.

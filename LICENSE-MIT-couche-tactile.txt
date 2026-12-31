@@ -27,7 +27,7 @@ can reuse them:
 
 Not included: MoonlightTouchBridge.java (glue to Moonlight's input channel), FiltreVideo.java
 (contains Qualcomm Snapdragon GSR code, BSD 3-Clause), the rest of the app (Moonlight, GPL v3)
-and the game-icons.net icons (CC BY 3.0, credit their authors). The WoW addon in addon/ is
+and the game-icons.net icons (CC BY 3.0, credit their authors). The WoW addon (github.com/RappaceFer/StreamingTouch) is
 already MIT on its own.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

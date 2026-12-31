@@ -77,14 +77,14 @@ layout menu > **Import**, paste it and give it a name. Nothing changes in your g
 
 The addon (version 2.4 or newer) can export and import its settings as text: `/stouch` > **Commands** tab >
 **Export my settings** / **Import settings**. The file
-[`reglages-wow/streaming-touch-papa-rapace.txt`](reglages-wow/streaming-touch-papa-rapace.txt) holds the settings of Papa Rapace
+[`streaming-touch-papa-rapace.txt`](https://github.com/RappaceFer/StreamingTouch/blob/main/reglages/streaming-touch-papa-rapace.txt) holds the settings of Papa Rapace
 (spell arc, round menu, chat, bars). Copy the whole text, open **Import settings**, paste it and press **Import**: the
 character's Streaming Touch settings are replaced and the interface reloads. On another class, the arc layout is kept and the
 spells are the ones suggested for your class. These are also the addon's default settings for a new character.
 
 ## WoW addon: Streaming Touch
 
-The addon is in [`addon/StreamingTouch`](addon/StreamingTouch) (MIT license, written from scratch, no other addon needed).
+The addon has its own repository: [**StreamingTouch**](https://github.com/RappaceFer/StreamingTouch) (MIT license, written from scratch, no other addon needed).
 It is also on [CurseForge](https://www.curseforge.com/wow/addons/streaming-touch).
 
 - **Spell arc** around the camera joystick: 8 buttons per page, pages that follow combat, stances and forms.
@@ -170,12 +170,12 @@ tant que tu ne l'importes pas toi-même.
 
 **Réglages Streaming Touch de Rappace (facultatif) :** l'addon (2.4 ou plus récent) sait exporter et importer ses réglages en texte :
 `/stouch` > onglet **Commandes** > **Exporter mes réglages** / **Importer des réglages**. Le fichier
-[`reglages-wow/streaming-touch-papa-rapace.txt`](reglages-wow/streaming-touch-papa-rapace.txt) contient les réglages de Papa Rapace
+[`streaming-touch-papa-rapace.txt`](https://github.com/RappaceFer/StreamingTouch/blob/main/reglages/streaming-touch-papa-rapace.txt) contient les réglages de Papa Rapace
 (arc de sorts, menu rond, chat, barres). Copie tout le texte, ouvre **Importer des réglages**, colle-le et appuie sur **Importer** :
 les réglages de Streaming Touch du personnage sont remplacés et l'interface se recharge. Sur une autre classe, la disposition de l'arc
 est gardée et les sorts sont ceux conseillés pour ta classe. Ce sont aussi les réglages de base de l'addon pour un nouveau personnage.
 
-**Addon WoW Streaming Touch :** il est dans [`addon/StreamingTouch`](addon/StreamingTouch) (licence MIT, écrit de zéro, aucun autre
+**Addon WoW Streaming Touch :** il a son propre dépôt, [**StreamingTouch**](https://github.com/RappaceFer/StreamingTouch) (licence MIT, écrit de zéro, aucun autre
 addon nécessaire) et sur [CurseForge](https://www.curseforge.com/wow/addons/streaming-touch). Installe-le avec l'appli CurseForge, ou télécharge
 le dernier zip sur CurseForge et dézippe-le dans `World of Warcraft/_forever_/Interface/AddOns`. Réglages : bouton de la mini-carte ou `/stouch`.
 Arc de sorts à 8 boutons avec un **second sort sur chaque médaille**, sorts et pièges posés tout seuls, glisser-déposer depuis le grimoire,

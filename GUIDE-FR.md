@@ -32,7 +32,7 @@ Le programme « Desktop » (bureau) suffit : tu lances WoW depuis le bureau pend
 
 ## 2. Sur le téléphone : Azeroth Portail
 
-1. Télécharge `Azeroth-Portail-v1.2.0.apk` dans **Releases** : https://github.com/RappaceFer/StreamTouch/releases
+1. Télécharge `Azeroth-Portail-v1.2.0.apk` dans **Releases** : https://github.com/RappaceFer/AzerothPortal/releases
 2. Installe-le (Android demande d'autoriser l'installation depuis le navigateur ou le gestionnaire de fichiers).
 3. L'appli arrive **déjà réglée** avec les réglages de Rappace : place des boutons, tailles, transparence, mode tactile au démarrage.
    Tout se change ensuite dans le menu rond (bouton Menu, ou maintenir Clavier) > Réglages.
@@ -97,7 +97,7 @@ Ensuite : Tailscale activé, Azeroth Portail, touche le PC.
    menu rond, chat placé au-dessus du clavier du téléphone. Réglages : bouton de la mini-carte ou `/stouch`.
 
 Réglages facultatifs de Rappace, dans le dossier [`reglages-wow`](reglages-wow) :
-- **Réglages de l'addon** (`streaming-touch-papa-rapace.txt`) : `/stouch` > Commandes > **Importer des réglages (texte)**,
+- **Réglages de l'addon** ([`streaming-touch-papa-rapace.txt`](https://github.com/RappaceFer/StreamingTouch/blob/main/reglages/streaming-touch-papa-rapace.txt)) : `/stouch` > Commandes > **Importer des réglages (texte)**,
   colle le texte, **Importer**.
 - **Disposition de l'interface** (`disposition-mode-edition.txt`) : Échap > **Mode Édition** > menu des dispositions > **Importer**,
   colle le texte et donne-lui un nom.
