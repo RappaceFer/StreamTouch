@@ -1,12 +1,12 @@
-# Guide : jouer à WoW sur ton téléphone avec StreamTouch
+# Guide : jouer à WoW sur ton téléphone avec Azeroth Portail
 
 *[English version](GUIDE.md)*
 
-Le principe : ton PC fait tourner World of Warcraft, **Sunshine** envoie l'image au téléphone, et **StreamTouch** affiche l'image
+Le principe : ton PC fait tourner World of Warcraft, **Sunshine** envoie l'image au téléphone, et **Azeroth Portail** affiche l'image
 et sert de manette tactile. L'addon **Streaming Touch** ajoute dans le jeu l'arc de sorts et le menu rond. Avec **Tailscale**,
 ça marche aussi hors de chez toi (4G/5G, Wi-Fi d'un ami), et avec le **Magic Packet** tu peux allumer le PC à distance.
 
-Compte 30 minutes la première fois. Ensuite, tu lances StreamTouch et tu joues.
+Compte 30 minutes la première fois. Ensuite, tu lances Azeroth Portail et tu joues.
 
 ## Ce qu'il te faut
 
@@ -19,7 +19,7 @@ Compte 30 minutes la première fois. Ensuite, tu lances StreamTouch et tu joues.
 Sunshine est le serveur de streaming (gratuit et libre).
 
 1. Télécharge et installe Sunshine : https://github.com/LizardByte/Sunshine/releases (le fichier `.exe` pour Windows).
-   Pendant l'installation, accepte le pilote de manette virtuelle (ViGEmBus) : il sert au mode manette de StreamTouch.
+   Pendant l'installation, accepte le pilote de manette virtuelle (ViGEmBus) : il sert au mode manette d'Azeroth Portail.
 2. Ouvre l'interface de Sunshine dans le navigateur du PC : **https://localhost:47990**. Accepte l'avertissement de sécurité
    (le certificat est local), puis crée un nom d'utilisateur et un mot de passe.
 3. Réglages conseillés (onglet **Configuration**) :
@@ -30,18 +30,18 @@ Sunshine est le serveur de streaming (gratuit et libre).
 
 Le programme « Desktop » (bureau) suffit : tu lances WoW depuis le bureau pendant le stream.
 
-## 2. Sur le téléphone : StreamTouch
+## 2. Sur le téléphone : Azeroth Portail
 
-1. Télécharge `StreamTouch-1.1.5.apk` dans **Releases** : https://github.com/RappaceFer/StreamTouch/releases
+1. Télécharge `Azeroth-Portail-v1.2.0.apk` dans **Releases** : https://github.com/RappaceFer/StreamTouch/releases
 2. Installe-le (Android demande d'autoriser l'installation depuis le navigateur ou le gestionnaire de fichiers).
 3. L'appli arrive **déjà réglée** avec les réglages de Rappace : place des boutons, tailles, transparence, mode tactile au démarrage.
    Tout se change ensuite dans le menu rond (bouton Menu, ou maintenir Clavier) > Réglages.
 
 ## 3. Jouer chez toi (même Wi-Fi)
 
-1. Téléphone et PC sur le même réseau : StreamTouch trouve le PC tout seul. Sinon, **+** et l'adresse locale du PC
+1. Téléphone et PC sur le même réseau : Azeroth Portail trouve le PC tout seul. Sinon, **+** et l'adresse locale du PC
    (par exemple `192.168.1.20`, visible dans Sunshine ou avec `ipconfig`).
-2. Touche le PC : StreamTouch affiche un **code PIN**. Sur le PC, dans Sunshine, onglet **PIN**, tape ce code.
+2. Touche le PC : Azeroth Portail affiche un **code PIN**. Sur le PC, dans Sunshine, onglet **PIN**, tape ce code.
    C'est l'association, à faire une seule fois.
 3. Touche **Desktop** : le bureau du PC apparaît, avec les commandes tactiles par-dessus. Lance WoW.
 
@@ -53,11 +53,11 @@ Tailscale relie ton téléphone à ton PC comme s'ils étaient chez toi, sans ou
 2. Installe Tailscale **sur le PC** (https://tailscale.com/download) et connecte-toi avec ce compte.
 3. Installe Tailscale **sur le téléphone** (Google Play) et connecte-toi avec **le même compte**. Active-le.
 4. Dans l'appli Tailscale, repère l'adresse du PC : elle commence par `100.` (par exemple `100.101.102.103`).
-5. Dans StreamTouch : **+**, tape cette adresse `100.x.x.x`, puis associe avec le PIN comme au point 3.
+5. Dans Azeroth Portail : **+**, tape cette adresse `100.x.x.x`, puis associe avec le PIN comme au point 3.
    Cette entrée marche partout, chez toi comme dehors.
-6. Pour jouer dehors : active Tailscale sur le téléphone, ouvre StreamTouch, touche le PC.
+6. Pour jouer dehors : active Tailscale sur le téléphone, ouvre Azeroth Portail, touche le PC.
 
-Conseils pour une image fluide dehors (dans les réglages du stream de StreamTouch) :
+Conseils pour une image fluide dehors (dans les réglages du stream d'Azeroth Portail) :
 - Commence à **60 images/s** et un débit autour de **10 à 15 Mbit/s** en 4G/5G (20 Mbit/s ou plus en bon Wi-Fi), puis ajuste.
 - Si l'image saccade, baisse le débit avant la résolution.
 - Codec **H.265 (HEVC)** si ton téléphone le gère : même qualité avec moins de débit.
@@ -78,7 +78,7 @@ Le « Magic Packet » est un petit message réseau qui réveille un PC éteint o
 
 Le Wake-on-LAN marche en câble Ethernet ; en Wi-Fi, la plupart des PC ne se réveillent pas.
 
-**Chez toi :** dans StreamTouch, **appui long sur le PC > Envoyer une requête Wake-On-LAN**. Attends 20 à 30 secondes,
+**Chez toi :** dans Azeroth Portail, **appui long sur le PC > Envoyer une requête Wake-On-LAN**. Attends 20 à 30 secondes,
 puis touche le PC.
 
 **Dehors :** un PC endormi n'est plus joignable par Tailscale, et le Magic Packet ne traverse pas Internet tout seul.
@@ -87,11 +87,11 @@ Il faut qu'un appareil **toujours allumé chez toi** l'envoie à ta place. Au ch
 - **Un petit appareil allumé en permanence** avec Tailscale (Raspberry Pi, mini-PC, NAS) : depuis le téléphone, une appli
   Wake-on-LAN (ou SSH avec la commande `wakeonlan` et l'adresse MAC du PC) lui fait envoyer le Magic Packet sur ton réseau.
 
-Ensuite : Tailscale activé, StreamTouch, touche le PC.
+Ensuite : Tailscale activé, Azeroth Portail, touche le PC.
 
 ## 6. Dans World of Warcraft : l'addon Streaming Touch
 
-1. Télécharge `StreamingTouch-3.0.0.zip` dans **Releases**.
+1. Télécharge le dernier zip sur [CurseForge](https://www.curseforge.com/wow/addons/streaming-touch).
 2. Dézippe-le dans `World of Warcraft\_forever_\Interface\AddOns` : tu dois obtenir `AddOns\StreamingTouch`.
 3. Lance le jeu. L'addon arrive **déjà réglé** : arc de sorts autour du joystick caméra, avec les sorts conseillés de ta classe,
    menu rond, chat placé au-dessus du clavier du téléphone. Réglages : bouton de la mini-carte ou `/stouch`.
@@ -151,17 +151,16 @@ sont dans l'onglet **Macros, sacs**. Un objet montre combien il en reste et sa r
   La caméra se tourne avec le joystick droit. Tu peux couper ce réglage dans `/stouch` > Commandes.
 - **Clavier** : quand tu écris, la ligne du chat monte au-dessus du clavier du téléphone.
 
-## 9. Une image plus belle : ambiances, IA maximum et Super Résolution
+## 9. Une image plus belle : ambiances et Super Résolution
 
 Tout se passe **sur le téléphone** : ni le PC ni le jeu ne sont modifiés.
 
 **Les ambiances** : dans les réglages de l'appli > **Ambiance** (ou menu rond > **Filtre**, qui passe à la suivante). Elles changent tout de suite :
 - **Divin** (conseillé) : netteté, clarté (le relief des détails), exposition automatique qui éclaircit les scènes sombres, halo doux autour des lanternes et des sorts, couleurs riches. Les fenêtres et les textes restent nets.
-- **IA maximum** : le PC envoie une image deux fois plus petite, un réseau de neurones (FSRCNNX) la reconstruit en pleine définition et efface les défauts de compression. Plus fluide en Wi-Fi faible ou en 4G/5G. Démarre à la connexion suivante ; si le téléphone ne suit pas, il passe tout seul à une version plus légère.
 - Aussi **Aucun**, **Net**, **Éclatant**, **Cinéma**, **Compétitif**, **Filmique**, **Arcade**, **Rétro CRT**, **Dessin animé**, et **Mon réglage** (tes curseurs).
 
 **La Super Résolution** : si tu choisis une résolution plus petite que l'écran, le téléphone la remet en grand avec la Super Résolution Snapdragon, sans flou.
-1. Dans StreamTouch, sur l'écran d'accueil : **roue dentée** > **Résolution vidéo**.
+1. Dans Azeroth Portail, sur l'écran d'accueil : **roue dentée** > **Résolution vidéo**.
 2. Choisis **« Plein-écran natif 75 % · Super Résolution »**. Le message d'avertissement est normal : appuie sur OK.
 
 Conseil : en Wi-Fi à la maison, mets un **débit vidéo** élevé (60 à 100 Mb/s) : c'est ce qui compte le plus pour la finesse de l'image. Ni les ambiances ni l'IA ne sont disponibles en HDR.
@@ -172,4 +171,4 @@ Conseil : en Wi-Fi à la maison, mets un **débit vidéo** élevé (60 à 100 Mb
 - **Ça marche chez moi mais pas dehors** : Tailscale est-il activé sur le téléphone **et** sur le PC, avec le même compte ?
 - **Image noire ou bandes noires** : règle la résolution manuelle de Sunshine sur celle du téléphone.
 - **Le PC ne se réveille pas** : câble Ethernet, Wake on LAN dans le BIOS, démarrage rapide de Windows désactivé.
-- **Pas de son** : vérifie que le son n'est pas coupé dans les réglages du stream de StreamTouch.
+- **Pas de son** : vérifie que le son n'est pas coupé dans les réglages du stream d'Azeroth Portail.
