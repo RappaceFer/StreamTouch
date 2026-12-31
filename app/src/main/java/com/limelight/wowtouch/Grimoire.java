@@ -121,7 +121,7 @@ public final class Grimoire extends FrameLayout {
         defile.addView(contenu);
         panneau.addView(defile, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        TextView signature = texte("StreamTouch " + version() + " · Made in Rappace", 10, Parure.t(0x99FAEAB4), false);
+        TextView signature = texte(jeu.getString(R.string.app_label) + " " + version() + " · Made in Rappace", 10, Parure.t(0x99FAEAB4), false);
         signature.setGravity(Gravity.CENTER);
         signature.setLetterSpacing(.18f);
         signature.setPadding(0, px(6), 0, 0);
@@ -531,7 +531,7 @@ public final class Grimoire extends FrameLayout {
         sousMenu(R.drawable.st_ic_flag_banner, GEMME_OR, tr("Thème", "Theme"), Parure.theme().nom(getContext()), this::sousTheme);
         sousMenu(R.drawable.st_ic_chat_circle_text, GEMME_BLEU, tr("Langue", "Language"), langueActuelle(), this::sousLangue);
 
-        rubrique("StreamTouch");
+        rubrique(jeu.getString(R.string.app_label));
         action(R.drawable.st_ic_info, GEMME_OR, tr("À propos", "About"), null, false, () -> { fermer(); ecran.executer(ActionTactile.A_PROPOS); });
         action(R.drawable.st_ic_prohibit, GEMME_ROUGE, tr("Se déconnecter", "Disconnect"), tr("Ferme le stream.", "Ends the stream."),
                 true, () -> confirmer(tr("Quitter la partie et te déconnecter du PC ?", "Leave the game and disconnect from the PC?"),

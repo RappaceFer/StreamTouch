@@ -92,7 +92,7 @@
     <string name="st_oui">Sì</string>
     <string name="st_annuler">Annulla</string>
     <string name="st_fermer">Chiudi</string>
-    <string name="st_ap_titre">StreamTouch — Made in Rappace</string>
+    <string name="st_ap_titre">Azeroth Portal — Made in Rappace</string>
     <string name="st_ap_texte">Comandi touch, joystick, Grimorio e tastiera: scritti per Rappace (Streaming Touch).\n\nStreaming: Moonlight, software libero con licenza GPL v3 (moonlight-stream.org).\nIcone: game-icons.net (Lorc, Delapouite e altri), licenza CC BY 3.0.\nSuper risoluzione: Snapdragon Game Super Resolution, © Qualcomm Innovation Center, licenza BSD a 3 clausole.\n\nVa con l\'addon di WoW «Streaming Touch».</string>
     <string name="st_ap_version" formatted="true">Versione %1$s</string>
     <string name="st_b_titre">Personalizza pulsanti</string>
@@ -126,7 +126,7 @@
     <string name="st_r_dem_manette">Prima la modalità controller (solo Esc e Tastiera)</string>
     <string name="st_r_aide_clavier">"  (tieni premuto: apre il menu, utile se Menu è nascosto)"</string>
     <string name="st_r_exporter">📤 Esporta le mie impostazioni</string>
-    <string name="st_r_exporte">Impostazioni salvate in Download: StreamTouch-reglages.json</string>
+    <string name="st_r_exporte">Impostazioni salvate in Download: AzerothPortal-reglages.json</string>
     <string name="st_lanceur_wow_pret">Icona di WoW aggiunta all\'elenco delle app: tienila premuta lì per metterla nella schermata Home.</string>
     <string name="st_resolution_auto">Automatica (dimensione di questo schermo)</string>
     <string name="st_p_pip_titre">Finestra piccola quando esci dall\'app</string>

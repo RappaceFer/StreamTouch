@@ -158,13 +158,15 @@ public final class Statistiques extends View {
             }
             p.setTypeface(Parure.LETTRES);
             p.setTextSize(11 * dp);
-            max = Math.max(max, p.measureText("✦ STREAMTOUCH   Made in Rappace") + 6 * dp);
+            max = Math.max(max, p.measureText(nom() + "   Made in Rappace") * 1.08f + 6 * dp);
             w = max + 2 * marge();
             h = Math.round(enteteH() + marge() + noms.size() * ligneH() + marge() * .6f);
         }
         int limite = (int) (getResources().getDisplayMetrics().widthPixels * .7f);
         setMeasuredDimension(Math.min(limite, Math.round(w)), h);
     }
+
+    private String nom() { return "✦ " + getContext().getString(com.limelight.R.string.app_label).toUpperCase(java.util.Locale.ROOT); }
 
     @Override protected void onDraw(Canvas t) {
         float w = getWidth(), h = getHeight(), coin = 12 * dp;
@@ -193,7 +195,7 @@ public final class Statistiques extends View {
         p.setTextSize(11 * dp);
         p.setColor(Parure.OR_CLAIR);
         p.setLetterSpacing(.12f);
-        t.drawText("✦ STREAMTOUCH", x, y - 5 * dp, p);
+        t.drawText(nom(), x, y - 5 * dp, p);
         p.setLetterSpacing(0);
         p.setTypeface(Typeface.create(Typeface.SERIF, Typeface.ITALIC));
         p.setTextSize(10 * dp);

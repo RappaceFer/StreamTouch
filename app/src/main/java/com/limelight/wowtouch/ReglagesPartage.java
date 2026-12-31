@@ -23,7 +23,7 @@ import java.util.Map;
 
 /**
  * Streaming Touch, Made in Rappace : les réglages des commandes en un fichier.
- * Exporter : tailles, transparences, places des boutons et leurs styles → StreamTouch-reglages.json (Téléchargements),
+ * Exporter : tailles, transparences, places des boutons et leurs styles → AzerothPortal-reglages.json (Téléchargements),
  * puis le menu Partager. Réglages d'origine : à la première partie d'une nouvelle installation, l'appli prend
  * ceux de res/raw/st_reglages_defaut.json s'il existe (une appli déjà réglée garde les siens).
  */
@@ -78,7 +78,7 @@ final class ReglagesPartage {
                     .put("general", lire(PreferenceManager.getDefaultSharedPreferences(activite), false))
                     .put("boutons", lire(activite.getSharedPreferences(STYLES, Context.MODE_PRIVATE), true));
             ContentValues fichier = new ContentValues();
-            fichier.put(MediaStore.Downloads.DISPLAY_NAME, "StreamTouch-reglages.json");
+            fichier.put(MediaStore.Downloads.DISPLAY_NAME, "AzerothPortal-reglages.json");
             fichier.put(MediaStore.Downloads.MIME_TYPE, "application/json");
             fichier.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
             Uri uri = activite.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, fichier);
